@@ -1,0 +1,171 @@
+name: intranet
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      AUTHENTIK_DB_PASSWORD: ${AUTHENTIK_DB_PASSWORD}
+      WIKI_DB_PASSWORD: ${WIKI_DB_PASSWORD}
+      PATRIMONIO_DB_PASSWORD: ${PATRIMONIO_DB_PASSWORD}
+      CHAMADOS_DB_PASSWORD: ${CHAMADOS_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intranet
+
+  nginx:
+    image: nginx:1.28
+    ports:
+      - "80:80"
+      - "8081:8081"
+    volumes:
+      - ./nginx/intranet.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - intranet
+    depends_on:
+      - postgres
+
+  authentik:
+    image: ghcr.io/goauthentik/server:2025.12.4
+    command: server
+    environment:
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+      AUTHENTIK_POSTGRESQL__HOST: postgres
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASSWORD}
+      AUTHENTIK_WEB__PATH: /authentik/
+      AUTHENTIK_WEB__BASE_URL: http://${INTRANET_IP}
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_ADMIN_PASSWORD}
+      AUTHENTIK_BOOTSTRAP_EMAIL: akadmin@localhost
+      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      INTRANET_IP: ${INTRANET_IP}
+      PATRIMONIO_OIDC_SECRET: ${PATRIMONIO_OIDC_SECRET}
+      WIKI_OIDC_SECRET: ${WIKI_OIDC_SECRET}
+      CHAMADOS_OIDC_SECRET: ${CHAMADOS_OIDC_SECRET}
+    volumes:
+      - ./authentik/blueprints:/blueprints/custom:ro
+    networks:
+      - intranet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2025.12.4
+    command: worker
+    environment:
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+      AUTHENTIK_POSTGRESQL__HOST: postgres
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASSWORD}
+      AUTHENTIK_WEB__PATH: /authentik/
+      AUTHENTIK_WEB__BASE_URL: http://${INTRANET_IP}
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_ADMIN_PASSWORD}
+      AUTHENTIK_BOOTSTRAP_EMAIL: akadmin@localhost
+      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      INTRANET_IP: ${INTRANET_IP}
+      PATRIMONIO_OIDC_SECRET: ${PATRIMONIO_OIDC_SECRET}
+      WIKI_OIDC_SECRET: ${WIKI_OIDC_SECRET}
+      CHAMADOS_OIDC_SECRET: ${CHAMADOS_OIDC_SECRET}
+    volumes:
+      - ./authentik/blueprints:/blueprints/custom:ro
+    networks:
+      - intranet
+    depends_on:
+      authentik:
+        condition: service_started
+    restart: unless-stopped
+
+  wiki:
+    image: requarks/wiki:2.5.316
+    environment:
+      DB_TYPE: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: wiki
+      DB_PASS: ${WIKI_DB_PASSWORD}
+      DB_NAME: wiki
+    networks:
+      - intranet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  chamados:
+    build:
+      context: ../apps/chamados
+      dockerfile: Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: chamados
+      PGPASSWORD: ${CHAMADOS_DB_PASSWORD}
+      PGDATABASE: chamados
+      SESSION_SECRET: ${SESSION_SECRET}
+      AUTHENTIK_ISSUER: http://authentik:9000/authentik/application/o/chamados/
+      AUTHENTIK_BROWSER_URL: http://${INTRANET_IP}
+      INTRANET_IP: ${INTRANET_IP}
+      CHAMADOS_OIDC_SECRET: ${CHAMADOS_OIDC_SECRET}
+      PORT: "8788"
+    networks:
+      - intranet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  patrimonio:
+    build:
+      context: ../apps/patrimonio
+      dockerfile: Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: patrimonio
+      PGPASSWORD: ${PATRIMONIO_DB_PASSWORD}
+      PGDATABASE: patrimonio
+      SESSION_SECRET: ${SESSION_SECRET}
+      AUTHENTIK_ISSUER: http://authentik:9000/authentik/application/o/patrimonio/
+      AUTHENTIK_BROWSER_URL: http://${INTRANET_IP}
+      INTRANET_IP: ${INTRANET_IP}
+      PATRIMONIO_OIDC_SECRET: ${PATRIMONIO_OIDC_SECRET}
+      PORT: "8787"
+    networks:
+      - intranet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:8787/patrimonio/api/auth/login', { redirect: 'manual' }); if (r.status !== 302) process.exit(1)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+networks:
+  intranet:
+
+volumes:
+  pgdata:
