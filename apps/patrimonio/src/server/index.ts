@@ -40,11 +40,12 @@ import { getDb } from '@/db/sqlite'
 import { todayLocal } from '@/lib/dates'
 import type { EquipmentStatus } from '@/lib/types'
 import {
+  AUTHENTIK_LOGOUT_PATH,
   auxCookie,
   authorizationUrl,
   clearAuxCookie,
-  clearSessionCookie,
   createPkce,
+  logoutCookies,
   hasGroup,
   open,
   randomState,
@@ -220,10 +221,10 @@ async function handleAuth(req: Request, url: URL): Promise<Response | null> {
     return new Response(null, { status: 302, headers })
   }
 
-  if (path === '/api/auth/logout' && method === 'POST') {
-    const headers = new Headers()
-    headers.append('Set-Cookie', clearSessionCookie())
-    return new Response(null, { status: 204, headers })
+  if (path === '/api/auth/logout' && (method === 'GET' || method === 'POST')) {
+    const headers = new Headers({ Location: AUTHENTIK_LOGOUT_PATH })
+    for (const cookie of logoutCookies()) headers.append('Set-Cookie', cookie)
+    return new Response(null, { status: 302, headers })
   }
 
   return null

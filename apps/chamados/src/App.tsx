@@ -176,9 +176,8 @@ function ChamadosPage() {
     }
   }
 
-  async function onLogout() {
-    await fetch('/chamados/api/auth/logout', { method: 'POST' })
-    location.assign('/chamados/')
+  function onLogout() {
+    window.location.assign('/chamados/api/auth/logout')
   }
 
   return (

@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import {
+  AUTHENTIK_LOGOUT_PATH,
   authorizationUrl,
   createPkce,
   hasGroup,
+  logoutCookies,
   open,
   safeNext,
   seal,
@@ -71,6 +73,24 @@ describe('sessionCookie', () => {
     expect(header).toContain('SameSite=Lax')
     expect(header).toContain('Max-Age=900')
     expect(header).not.toContain('Domain=')
+  })
+})
+
+describe('logoutCookies', () => {
+  test('clears both apps and the wiki jwt, and leaves the Authentik cookie', () => {
+    const joined = logoutCookies().join('\n')
+    expect(joined).toContain('patrimonio_session=;')
+    expect(joined).toContain('Path=/patrimonio')
+    expect(joined).toContain('chamados_session=;')
+    expect(joined).toContain('Path=/chamados')
+    expect(joined).toContain('jwt=;')
+    expect(joined).toContain('Path=/;')
+    expect(joined).toContain('Max-Age=0')
+    expect(joined).not.toContain('authentik_session')
+    expect(joined).not.toContain('Domain=')
+    expect(AUTHENTIK_LOGOUT_PATH).toBe(
+      '/authentik/if/flow/default-invalidation-flow/',
+    )
   })
 })
 

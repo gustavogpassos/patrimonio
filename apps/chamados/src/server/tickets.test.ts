@@ -39,18 +39,11 @@ async function waitForStdout(
   const deadline = Date.now() + timeoutMs
 
   while (Date.now() < deadline) {
-    const { value, done } = await Promise.race([
-      reader.read(),
-      new Promise<ReadableStreamReadResult<Uint8Array>>((resolve) =>
-        setTimeout(() => resolve({ value: undefined, done: false }), 100),
-      ),
-    ])
-    if (value) {
-      buffer += decoder.decode(value)
-      if (buffer.includes(needle)) {
-        reader.releaseLock()
-        return true
-      }
+    const { value, done } = await reader.read()
+    if (value) buffer += decoder.decode(value)
+    if (buffer.includes(needle)) {
+      reader.releaseLock()
+      return true
     }
     if (done) break
   }
@@ -235,6 +228,21 @@ describe('tickets API', () => {
     expect(allowed.status).toBe(200)
     const patched = (await allowed.json()) as { state: string }
     expect(patched.state).toBe('em_andamento')
+  })
+
+  test('GET logout clears both apps and the wiki, then redirects to Authentik', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/chamados/api/auth/logout`, {
+      redirect: 'manual',
+    })
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe(
+      '/authentik/if/flow/default-invalidation-flow/',
+    )
+    const cookies = res.headers.getSetCookie().join('\n')
+    expect(cookies).toContain('patrimonio_session=;')
+    expect(cookies).toContain('chamados_session=;')
+    expect(cookies).toContain('jwt=;')
+    expect(cookies).not.toContain('authentik_session')
   })
 
   test('POST comment as ana on her ticket', async () => {

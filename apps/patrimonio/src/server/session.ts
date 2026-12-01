@@ -103,6 +103,26 @@ export function clearSessionCookie(): string {
   return `patrimonio_session=; ${COOKIE_FLAGS}; Max-Age=0`
 }
 
+export const AUTHENTIK_LOGOUT_PATH = '/authentik/if/flow/default-invalidation-flow/'
+
+function expiredCookie(name: string, path: string): string {
+  return `${name}=; HttpOnly; Path=${path}; SameSite=Lax; Max-Age=0`
+}
+
+export function logoutCookies(): string[] {
+  return [
+    expiredCookie('patrimonio_session', '/patrimonio'),
+    expiredCookie('patrimonio_next', '/patrimonio'),
+    expiredCookie('patrimonio_pkce', '/patrimonio'),
+    expiredCookie('patrimonio_state', '/patrimonio'),
+    expiredCookie('chamados_session', '/chamados'),
+    expiredCookie('chamados_next', '/chamados'),
+    expiredCookie('chamados_pkce', '/chamados'),
+    expiredCookie('chamados_state', '/chamados'),
+    expiredCookie('jwt', '/'),
+  ]
+}
+
 export function auxCookie(name: string, value: string): string {
   return `${name}=${value}; ${COOKIE_FLAGS}; Max-Age=${AUX_TTL}`
 }

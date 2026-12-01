@@ -197,9 +197,8 @@ export function AppShell() {
     })
   }
 
-  async function handleLogout() {
-    await fetch(`${BASE_PATH}/api/auth/logout`, { method: 'POST' })
-    location.assign(`${BASE_PATH}/`)
+  function handleLogout() {
+    window.location.assign(`${BASE_PATH}/api/auth/logout`)
   }
 
   async function handleBackup() {

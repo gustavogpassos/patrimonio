@@ -98,7 +98,7 @@ Efeito prático:
 
 Grupo, pai e membro mudam no Authentik, sem publicar código. Inclusão num grupo que já existe vale no cookie seguinte (até 15 minutos) nos nossos sistemas, e no login seguinte na wiki. Grupo novo só libera conteúdo quando a regra correspondente existe. Na wiki, isso é uma regra de caminho com o mesmo nome. Um grupo extra, fora do par setor e editor, continua podendo ser criado pelo mesmo caminho.
 
-Sair de um sistema apaga só o cookie dele e mantém a sessão do Authentik. Abrir de novo qualquer caminho, no endereço direto, refaz o login sem pedir senha se essa sessão existir, e devolve a pessoa ao mesmo caminho. A senha só aparece quando a sessão do Authentik acabou. Encerrar a sessão inteira é no Authentik.
+Sair, em qualquer sistema, apaga os cookies do patrimônio, dos chamados e da wiki e em seguida abre o fluxo de invalidação do Authentik. Esse fluxo encerra a sessão de lá. O próximo acesso pede senha. O botão da wiki em `/logout` entra na mesma cadeia.
 
 ## Wiki
 
