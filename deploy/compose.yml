@@ -123,12 +123,15 @@ services:
       AUTHENTIK_BROWSER_URL: http://${INTRANET_IP}
       INTRANET_IP: ${INTRANET_IP}
       CHAMADOS_OIDC_SECRET: ${CHAMADOS_OIDC_SECRET}
+      PATRIMONIO_URL: http://patrimonio:8787
       PORT: "8788"
     networks:
       - intranet
     depends_on:
       postgres:
         condition: service_healthy
+      patrimonio:
+        condition: service_started
     restart: unless-stopped
 
   patrimonio:

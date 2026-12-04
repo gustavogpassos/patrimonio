@@ -151,6 +151,21 @@ export function createPkce(): {
   return { verifier, challenge, method: 'S256' }
 }
 
+export function oauthEndpoint(
+  issuer: string,
+  endpoint: 'authorize' | 'token' | 'userinfo',
+  origin?: string,
+): URL {
+  const issuerUrl = new URL(issuer)
+  const path = issuerUrl.pathname.endsWith('/')
+    ? issuerUrl.pathname
+    : `${issuerUrl.pathname}/`
+  const marker = '/application/o/'
+  const at = path.indexOf(marker)
+  const root = at === -1 ? path : path.slice(0, at + marker.length)
+  return new URL(`${root}${endpoint}/`, origin ?? issuerUrl.origin)
+}
+
 export function authorizationUrl(params: {
   issuer: string
   browserOrigin: string
@@ -158,10 +173,7 @@ export function authorizationUrl(params: {
   state: string
   codeChallenge: string
 }): string {
-  const issuerUrl = new URL(params.issuer)
-  let issuerPath = issuerUrl.pathname
-  if (!issuerPath.endsWith('/')) issuerPath += '/'
-  const url = new URL(`${issuerPath}authorize/`, params.browserOrigin)
+  const url = oauthEndpoint(params.issuer, 'authorize', params.browserOrigin)
   url.searchParams.set('client_id', 'chamados')
   url.searchParams.set('response_type', 'code')
   url.searchParams.set('scope', 'openid profile email groups')

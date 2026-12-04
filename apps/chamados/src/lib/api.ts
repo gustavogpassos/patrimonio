@@ -16,6 +16,8 @@ export type Comment = {
   created_at: string
 }
 
+export type MaintenanceType = 'preventive' | 'corrective'
+
 export type Ticket = {
   id: number
   title: string
@@ -25,7 +27,34 @@ export type Ticket = {
   assignee: string | null
   author: string
   created_at: string
+  asset_tag: string | null
+  maintenance_type: MaintenanceType | null
+  opened_on: string | null
+  problem: string | null
+  cost_cents: number | null
+  service_provider: string | null
+  sector: string | null
+  sector_id: number | null
   comments: Comment[]
+}
+
+export type Sector = {
+  id: number
+  name: string
+  description: string | null
+  active: boolean
+}
+
+export type EquipmentHit = {
+  id: number
+  assetTag: string
+  name: string
+  status: string
+}
+
+export type SectorsResponse = {
+  sectors: Sector[]
+  canManage: boolean
 }
 
 export type TicketsResponse = {
@@ -64,11 +93,39 @@ function jsonBody(data: unknown): RequestInit {
 }
 
 export const api = {
+  listSectors: (includeInactive = false) =>
+    request<SectorsResponse>(
+      `/api/sectors${includeInactive ? '?includeInactive=true' : ''}`,
+    ),
+  saveSector: (data: {
+    id?: number
+    name: string
+    description: string
+    active: boolean
+  }) =>
+    data.id
+      ? request<Sector>(`/api/sectors/${data.id}`, {
+          method: 'PATCH',
+          ...jsonBody(data),
+        })
+      : request<Sector>('/api/sectors', { method: 'POST', ...jsonBody(data) }),
+  deleteSector: (id: number) =>
+    request<{ ok: boolean }>(`/api/sectors/${id}`, { method: 'DELETE' }),
+  searchEquipment: (q: string) =>
+    request<{ items: EquipmentHit[] }>(`/api/equipment?q=${encodeURIComponent(q)}`),
   listTickets: () => request<TicketsResponse>('/api/tickets'),
   createTicket: (data: {
     title: string
     description: string
     priority: TicketPriority
+    sectorId: number
+    alreadyFinished?: boolean
+    assetTag?: string
+    maintenanceType?: MaintenanceType
+    openedOn?: string
+    problem?: string
+    cost?: string
+    serviceProvider?: string
   }) =>
     request<Ticket>('/api/tickets', { method: 'POST', ...jsonBody(data) }),
   updateTicket: (id: number, data: { state?: TicketState; assignee?: string | null }) =>

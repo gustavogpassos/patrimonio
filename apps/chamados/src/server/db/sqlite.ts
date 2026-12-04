@@ -11,10 +11,33 @@ export function getDbPath() {
   return dbPath
 }
 
+const MAINTENANCE_COLUMNS: { name: string; type: string }[] = [
+  { name: 'asset_tag', type: 'TEXT' },
+  { name: 'maintenance_type', type: 'TEXT' },
+  { name: 'opened_on', type: 'TEXT' },
+  { name: 'problem', type: 'TEXT' },
+  { name: 'cost_cents', type: 'INTEGER' },
+  { name: 'service_provider', type: 'TEXT' },
+  { name: 'sector', type: 'TEXT' },
+  { name: 'sector_id', type: 'INTEGER' },
+]
+
+function ensureMaintenanceColumns(connection: Database) {
+  const rows = connection.prepare('PRAGMA table_info(tickets)').all() as {
+    name: string
+  }[]
+  const present = new Set(rows.map((row) => row.name))
+  for (const column of MAINTENANCE_COLUMNS) {
+    if (present.has(column.name)) continue
+    connection.exec(`ALTER TABLE tickets ADD COLUMN ${column.name} ${column.type}`)
+  }
+}
+
 function configure(connection: Database) {
   connection.exec('PRAGMA foreign_keys = ON')
   connection.exec('PRAGMA journal_mode = WAL')
   connection.exec(SQLITE_SCHEMA)
+  ensureMaintenanceColumns(connection)
 }
 
 export function openDatabase(path = dbPath): Database {

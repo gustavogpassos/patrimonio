@@ -1,5 +1,18 @@
 import { join } from 'node:path'
 import { BASE_PATH } from '@/base-path'
+import { maintenanceFromRequest } from '@/lib/maintenance-fields'
+import {
+  findPatrimonioEquipment,
+  PatrimonioError,
+  searchPatrimonioEquipment,
+} from '@/server/patrimonio'
+import {
+  deleteSector,
+  getSector,
+  listSectors,
+  saveSector,
+  SectorError,
+} from '@/server/db/sectors'
 import {
   addComment,
   createTicket,
@@ -17,6 +30,7 @@ import {
   AUTHENTIK_LOGOUT_PATH,
   auxCookie,
   authorizationUrl,
+  oauthEndpoint,
   clearAuxCookie,
   createPkce,
   logoutCookies,
@@ -129,7 +143,7 @@ async function handleAuth(req: Request, url: URL): Promise<Response | null> {
     const intranetIp = process.env.INTRANET_IP!
     const issuer = process.env.AUTHENTIK_ISSUER ?? DEFAULT_AUTHENTIK_ISSUER
     const redirectUri = `http://${intranetIp}/chamados/api/auth/callback`
-    const tokenUrl = new URL('token/', issuer.endsWith('/') ? issuer : `${issuer}/`)
+    const tokenUrl = oauthEndpoint(issuer, 'token')
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
       code,
@@ -201,6 +215,40 @@ function isAuthRoute(path: string): boolean {
 
 type Session = { groups: string[]; sub: string; email: string }
 
+function patrimonioFailure(err: unknown): Response | null {
+  if (!(err instanceof PatrimonioError)) return null
+  return new Response(err.message, { status: err.status })
+}
+
+function sectorFailure(err: unknown): Response | null {
+  if (!(err instanceof SectorError)) return null
+  return new Response(err.message, { status: 400 })
+}
+
+function sectorBody(body: {
+  name?: unknown
+  description?: unknown
+  active?: unknown
+}): { name: string; description: string | null; active: boolean } | Response {
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  if (name.length < 2 || name.length > 80) {
+    return new Response('Informe o nome do setor.', { status: 400 })
+  }
+  const description =
+    typeof body.description === 'string' ? body.description.trim() : ''
+  if (description.length > 500) {
+    return new Response('Descrição muito longa.', { status: 400 })
+  }
+  if (body.active !== undefined && typeof body.active !== 'boolean') {
+    return new Response('Situação inválida.', { status: 400 })
+  }
+  return {
+    name,
+    description: description.length === 0 ? null : description,
+    active: body.active !== false,
+  }
+}
+
 async function handleApi(
   req: Request,
   url: URL,
@@ -214,6 +262,14 @@ async function handleApi(
       title?: string
       description?: string
       priority?: string
+      alreadyFinished?: unknown
+      sectorId?: unknown
+      assetTag?: unknown
+      maintenanceType?: unknown
+      openedOn?: unknown
+      problem?: unknown
+      cost?: unknown
+      serviceProvider?: unknown
     }>(req)
     const title = typeof body.title === 'string' ? body.title.trim() : ''
     const description =
@@ -228,13 +284,110 @@ async function handleApi(
     ) {
       return new Response('Prioridade inválida.', { status: 400 })
     }
+    if (
+      body.alreadyFinished !== undefined &&
+      typeof body.alreadyFinished !== 'boolean'
+    ) {
+      return new Response('Já finalizado inválido.', { status: 400 })
+    }
+    const sectorId = body.sectorId
+    if (typeof sectorId !== 'number' || !Number.isInteger(sectorId)) {
+      return new Response('Informe o setor atendido.', { status: 400 })
+    }
+    const sector = await getSector(sectorId)
+    if (!sector || !sector.active) {
+      return new Response('Setor inválido.', { status: 400 })
+    }
+    const maintenance = maintenanceFromRequest(body)
+    if (!maintenance.ok) {
+      return new Response(maintenance.message, { status: 400 })
+    }
+    if (maintenance.value.assetTag) {
+      try {
+        const equipment = await findPatrimonioEquipment(session, maintenance.value.assetTag)
+        if (!equipment) {
+          return new Response('Equipamento não encontrado no patrimônio.', { status: 400 })
+        }
+        maintenance.value.assetTag = equipment.assetTag
+      } catch (err) {
+        const failure = patrimonioFailure(err)
+        if (failure) return failure
+        throw err
+      }
+    }
     const ticket = await createTicket({
       title,
       description,
       priority: priority as TicketPriority,
       author: session.sub,
+      state: body.alreadyFinished === true ? 'resolvido' : 'aberto',
+      sector: sector.name,
+      sectorId: sector.id,
+      ...maintenance.value,
     })
     return json(ticket, 201)
+  }
+
+  if (path === '/api/equipment' && method === 'GET') {
+    const query = url.searchParams.get('q')?.trim() ?? ''
+    if (query.length < 2) return json({ items: [] })
+    try {
+      const items = await searchPatrimonioEquipment(session, query)
+      return json({ items })
+    } catch (err) {
+      const failure = patrimonioFailure(err)
+      if (failure) return failure
+      throw err
+    }
+  }
+
+  if (path === '/api/sectors' && method === 'GET') {
+    const includeInactive = url.searchParams.get('includeInactive') === 'true'
+    const sectors = await listSectors(includeInactive)
+    return json({
+      sectors,
+      canManage: hasGroup(session.groups, 'chamados-atender'),
+    })
+  }
+
+  if (path === '/api/sectors' && method === 'POST') {
+    if (!hasGroup(session.groups, 'chamados-atender')) {
+      return new Response('Sem permissão para cadastrar setores.', { status: 403 })
+    }
+    const parsed = sectorBody(await parseJson(req))
+    if (parsed instanceof Response) return parsed
+    try {
+      const sector = await saveSector(parsed)
+      return json(sector, 201)
+    } catch (err) {
+      const failure = sectorFailure(err)
+      if (failure) return failure
+      throw err
+    }
+  }
+
+  {
+    const match = /^\/api\/sectors\/(\d+)$/.exec(path)
+    if (match && (method === 'PATCH' || method === 'DELETE')) {
+      if (!hasGroup(session.groups, 'chamados-atender')) {
+        return new Response('Sem permissão para cadastrar setores.', { status: 403 })
+      }
+      const id = Number(match[1])
+      try {
+        if (method === 'DELETE') {
+          await deleteSector(id)
+          return json({ ok: true })
+        }
+        const parsed = sectorBody(await parseJson(req))
+        if (parsed instanceof Response) return parsed
+        const sector = await saveSector({ ...parsed, id })
+        return json(sector)
+      } catch (err) {
+        const failure = sectorFailure(err)
+        if (failure) return failure
+        throw err
+      }
+    }
   }
 
   if (path === '/api/tickets' && method === 'GET') {
