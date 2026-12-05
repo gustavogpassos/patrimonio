@@ -103,7 +103,7 @@ describe('authorizationUrl', () => {
       state: 'st',
       codeChallenge: 'ch',
     })
-    expect(url.startsWith('http://10.0.0.8/authentik/application/o/patrimonio/authorize/')).toBe(
+    expect(url.startsWith('http://10.0.0.8/authentik/application/o/authorize/')).toBe(
       true,
     )
     expect(url).not.toContain('authentik:9000')

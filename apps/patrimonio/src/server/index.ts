@@ -43,6 +43,7 @@ import {
   AUTHENTIK_LOGOUT_PATH,
   auxCookie,
   authorizationUrl,
+  oauthEndpoint,
   clearAuxCookie,
   createPkce,
   logoutCookies,
@@ -168,7 +169,7 @@ async function handleAuth(req: Request, url: URL): Promise<Response | null> {
     const intranetIp = process.env.INTRANET_IP!
     const issuer = process.env.AUTHENTIK_ISSUER ?? DEFAULT_AUTHENTIK_ISSUER
     const redirectUri = `http://${intranetIp}/patrimonio/api/auth/callback`
-    const tokenUrl = new URL('token/', issuer.endsWith('/') ? issuer : `${issuer}/`)
+    const tokenUrl = oauthEndpoint(issuer, 'token')
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
       code,
