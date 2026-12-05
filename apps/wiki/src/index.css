@@ -1,0 +1,29 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  font-family: var(--font-sans);
+}
+
+/* Font sizes from the editor (spec section 5): classes, because the CSP forbids style attributes. */
+.fs-12 { font-size: 12px; }
+.fs-14 { font-size: 14px; }
+.fs-16 { font-size: 16px; }
+.fs-18 { font-size: 18px; }
+.fs-24 { font-size: 24px; }
+.fs-32 { font-size: 32px; }
+
+/* Published page body: the sanitizer allows p, br, strong, em, ul, ol, li, h2, h3, a, img, span. */
+.page-body { line-height: 1.6; overflow-wrap: anywhere; }
+.page-body h2 { font-size: 1.5rem; font-weight: 600; margin: 1.5rem 0 0.5rem; }
+.page-body h3 { font-size: 1.25rem; font-weight: 600; margin: 1.25rem 0 0.5rem; }
+.page-body p { margin: 0.75rem 0; }
+.page-body ul { list-style: disc; margin: 0.75rem 0; padding-left: 1.5rem; }
+.page-body ol { list-style: decimal; margin: 0.75rem 0; padding-left: 1.5rem; }
+.page-body li { margin: 0.25rem 0; }
+.page-body a { color: #1e40af; text-decoration: underline; }
+.page-body img { max-width: 100%; height: auto; }

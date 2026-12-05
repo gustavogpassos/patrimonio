@@ -4,7 +4,7 @@
     "lib": ["ES2023", "DOM"],
     "module": "esnext",
     "moduleResolution": "bundler",
-    "types": ["bun"],
+    "types": ["bun", "vite/client"],
     "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,

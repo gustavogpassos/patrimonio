@@ -1,4 +1,5 @@
 import type { SQL } from 'bun'
+import { join, resolve, sep } from 'node:path'
 import { isRoot } from './access'
 import { openDatabase } from './db/migrate'
 import { authRoutes, type AuthEnv } from './http/auth'
@@ -16,6 +17,7 @@ export type Deps = {
   fetch?: typeof fetch
   now?: () => number // unix seconds
   log?: (line: string) => void
+  distDir?: string // built front end; default `dist` next to the app
 }
 
 // Later tasks: add their route arrays here.
@@ -43,6 +45,27 @@ const SECURITY_HEADERS: Record<string, string> = {
     "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 }
 
+const DEFAULT_DIST = join(import.meta.dir, '..', '..', 'dist')
+
+// GET under /wiki/ (not /wiki/api/): redirect the root, serve a file inside distDir, else the SPA shell.
+async function serveStatic(pathname: string, distDir: string): Promise<Response> {
+  if (pathname === '/wiki' || pathname === '/wiki/') return new Response(null, { status: 302, headers: { Location: '/wiki/home' } })
+  let rel: string
+  try {
+    rel = decodeURIComponent(pathname.slice('/wiki/'.length))
+  } catch {
+    rel = ''
+  }
+  const root = resolve(distDir)
+  const target = resolve(root, rel)
+  if (rel !== '' && !rel.includes('\0') && !rel.includes('\\') && target.startsWith(root + sep)) {
+    const file = Bun.file(target)
+    if (await file.exists()) return new Response(file)
+  }
+  const index = Bun.file(join(root, 'index.html'))
+  return (await index.exists()) ? new Response(index) : notFound()
+}
+
 function sessionCookie(req: Request): string | undefined {
   for (const part of (req.headers.get('cookie') ?? '').split(';')) {
     const t = part.trim()
@@ -64,7 +87,14 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       return pub.route.handler(req, url)
     }
     const hit = matchRoute(routes, req.method, url.pathname)
-    if (!hit) return notFound()
+    if (!hit) {
+      const p = url.pathname
+      if (req.method === 'GET' && (p === '/wiki' || (p.startsWith('/wiki/') && !p.startsWith('/wiki/api/')))) {
+        seen.pattern = 'static'
+        return serveStatic(p, deps.distDir ?? DEFAULT_DIST)
+      }
+      return notFound()
+    }
     seen.pattern = hit.route.pattern
 
     const token = sessionCookie(req)
