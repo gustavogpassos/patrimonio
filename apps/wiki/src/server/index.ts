@@ -6,6 +6,7 @@ import { fail, HttpError, json, notFound } from './http/respond'
 import { matchRoute, type Route } from './http/router'
 import { filesRoutes } from './http/files'
 import { nodesRoutes } from './http/nodes'
+import { readRoutes } from './http/read'
 import { spacesRoutes } from './http/spaces'
 import { open } from './session'
 
@@ -30,6 +31,7 @@ const routes: Route[] = [
   ...spacesRoutes,
   ...nodesRoutes,
   ...filesRoutes,
+  ...readRoutes,
 ]
 
 const SECURITY_HEADERS: Record<string, string> = {
