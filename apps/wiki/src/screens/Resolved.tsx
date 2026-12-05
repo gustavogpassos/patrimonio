@@ -5,7 +5,7 @@ import { useToast } from '../components/Toast'
 import { api } from '../lib/api'
 import { Cover } from './Cover'
 import { coverRedirect, type Outcome } from './coverRedirect'
-import { PageEditor } from './PageEditor'
+import { PageEdit } from './PageEdit'
 import { PageRead } from './PageRead'
 
 // Any path except /espacos: ask the API what the address is, then show it.
@@ -39,10 +39,10 @@ export function Resolved() {
   if (!shown || shown.path !== pathname || shown.outcome.action === 'redirect') return null
   const o = shown.outcome
   if (o.action === 'page') {
-    return query.get('editar') === '1' ? <PageEditor mode="edit" pageId={o.pageId} /> : <PageRead pageId={o.pageId} />
+    return query.get('editar') === '1' ? <PageEdit mode="edit" pageId={o.pageId} /> : <PageRead pageId={o.pageId} />
   }
   if (query.get('nova') === '1') {
-    return <PageEditor mode="new" spaceKey={o.spaceKey} folderId={query.get('pasta') ?? o.expandFolderId} />
+    return <PageEdit mode="new" spaceKey={o.spaceKey} folderId={query.get('pasta') ?? o.expandFolderId} />
   }
   return <Cover spaceKey={o.spaceKey} expandFolderId={o.expandFolderId} />
 }

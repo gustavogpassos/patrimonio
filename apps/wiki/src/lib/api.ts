@@ -20,6 +20,7 @@ export type PageData = {
   path: string
   attachments: { id: string; originalName: string; byteSize: number }[]
 }
+export type Revision = { id: string; createdAt: string; editorName: string }
 export type SearchHit = { pageId: string; title: string; spaceKey: string; spaceName: string }
 
 // `code` is the API error code (spec section 10); undefined for network failures.
@@ -69,4 +70,23 @@ export const api = {
     request<TreeNode>(`/spaces/${encodeURIComponent(key)}/nodes`, jsonInit('POST', { kind: 'folder', parentId, title })),
   renameFolder: (id: string, title: string) => request<TreeNode>(`/folders/${id}`, jsonInit('PATCH', { title })),
   deleteFolder: (id: string) => request<void>(`/folders/${id}`, { method: 'DELETE' }),
+  createPage: (key: string, data: { parentId: string | null; title: string; pageType: string; body: string }) =>
+    request<PageData>(`/spaces/${encodeURIComponent(key)}/nodes`, jsonInit('POST', { kind: 'page', ...data })),
+  savePage: (id: string, data: { title: string; pageType: string; body: string }) =>
+    request<PageData>(`/pages/${id}`, jsonInit('PATCH', data)),
+  deletePage: (id: string) => request<void>(`/pages/${id}`, { method: 'DELETE' }),
+  movePage: (id: string, spaceId: string, parentId: string | null) =>
+    request<PageData>(`/pages/${id}/move`, jsonInit('POST', { spaceId, parentId })),
+  revisions: (id: string) => request<{ revisions: Revision[] }>(`/pages/${id}/revisions`).then((r) => r.revisions),
+  restore: (id: string, revId: string) => request<PageData>(`/pages/${id}/revisions/${revId}/restore`, { method: 'POST' }),
+  uploadFile: (id: string, role: 'image' | 'attachment', file: File) => {
+    const form = new FormData()
+    form.set('role', role)
+    form.set('file', file)
+    return request<{ id: string; role: string; originalName: string; byteSize: number; url: string }>(`/pages/${id}/files`, {
+      method: 'POST',
+      body: form,
+    })
+  },
+  deleteFile: (id: string, fileId: string) => request<void>(`/pages/${id}/files/${fileId}`, { method: 'DELETE' }),
 }
