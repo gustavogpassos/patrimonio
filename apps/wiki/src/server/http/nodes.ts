@@ -2,7 +2,7 @@ import type { SQL } from 'bun'
 import { canEdit, canRead } from '../access'
 import { BodyTooLargeError, sanitizePageHtml } from '../sanitize'
 import { slugify } from '../slug'
-import { badRequest, HttpError, json, notFound, readJsonObject } from './respond'
+import { badRequest, HttpError, json, notFound, parseJsonObject, readJsonObject } from './respond'
 import type { Ctx, Route } from './router'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -227,9 +227,10 @@ export const nodesRoutes: Route[] = [
     pattern: '/wiki/api/pages/:id',
     handler: async (c) => {
       const { sub, name } = c.actor
+      const raw = await c.req.text() // read before the row lock so a slow client cannot hold it
       await c.sql.begin(async (tx) => {
         const n = requirePage(await lockNode(tx, c, c.params.id!, true))
-        const b = await readJsonObject(c.req, 'titulo-vazio')
+        const b = parseJsonObject(raw, 'titulo-vazio')
         const t = 'title' in b ? parseTitle(b.title) : null
         const title = t?.title ?? n.title
         if (t) await assertNoSibling(tx, n.space_id, n.parent_id, t.slug, n.id)
@@ -267,11 +268,12 @@ export const nodesRoutes: Route[] = [
     method: 'POST',
     pattern: '/wiki/api/pages/:id/move',
     handler: async (c) => {
+      const raw = await c.req.text()
       await conflictSafe(() =>
         c.sql.begin(async (tx) => {
           const n = await lockNode(tx, c, c.params.id!, true)
           if (n.kind === 'folder') throw badRequest('pasta-nao-move')
-          const b = await readJsonObject(c.req, 'titulo-vazio')
+          const b = parseJsonObject(raw, 'titulo-vazio')
           if (typeof b.spaceId !== 'string') throw badRequest('titulo-vazio')
           const spaceId = uuid(b.spaceId)
           const parentId = parseParent(b.parentId)
@@ -309,14 +311,15 @@ export const nodesRoutes: Route[] = [
         const [rev] = (await tx`
           SELECT body_html FROM kb_revisions WHERE id = ${uuid(c.params.revId!)} AND node_id = ${n.id}`) as { body_html: string }[]
         if (!rev) throw nf()
+        const clean = sanitizePageHtml(rev.body_html)
         await tx`
           INSERT INTO kb_revisions (node_id, body_html, editor_sub, editor_name)
           VALUES (${n.id}, ${n.body_html}, ${n.updated_by_sub}, ${n.updated_by_name})`
         await tx`
-          UPDATE kb_nodes SET body_html = ${rev.body_html}, updated_at = now(),
+          UPDATE kb_nodes SET body_html = ${clean.html}, updated_at = now(),
             updated_by_sub = ${sub}, updated_by_name = ${name}
           WHERE id = ${n.id}`
-        await deleteOrphanImages(tx, n.id, sanitizePageHtml(rev.body_html).imageIds)
+        await deleteOrphanImages(tx, n.id, clean.imageIds)
       })
       return json(await pageView(c.sql, c.params.id!))
     },
@@ -325,11 +328,12 @@ export const nodesRoutes: Route[] = [
     method: 'PATCH',
     pattern: '/wiki/api/folders/:id',
     handler: async (c) => {
+      const raw = await c.req.text()
       const row = await conflictSafe(() =>
         c.sql.begin(async (tx) => {
           const n = await lockNode(tx, c, c.params.id!, true)
           if (n.kind !== 'folder') throw nf()
-          const b = await readJsonObject(c.req, 'titulo-vazio')
+          const b = parseJsonObject(raw, 'titulo-vazio')
           const { title, slug } = parseTitle(b.title)
           await assertNoSibling(tx, n.space_id, n.parent_id, slug, n.id)
           await tx`UPDATE kb_nodes SET title = ${title}, slug = ${slug} WHERE id = ${n.id}`

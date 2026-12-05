@@ -104,8 +104,12 @@ export function useWikiEditor({ initialHtml, pageId, onCreate }: Options): Tipta
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved) return false
-        const files = imageFiles(event.dataTransfer?.files)
-        if (!files.length) return false
+        const dropped = event.dataTransfer?.files
+        const files = imageFiles(dropped)
+        if (!files.length) {
+          if (dropped?.length) event.preventDefault() // a non-image file must not navigate the browser away
+          return !!dropped?.length
+        }
         event.preventDefault()
         const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? null
         void insertImages(files, pos)

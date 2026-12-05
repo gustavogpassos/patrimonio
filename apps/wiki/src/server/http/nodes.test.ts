@@ -327,6 +327,19 @@ db.test('restore troca so o HTML e empurra o corrente para revisao', async () =>
   expect((await req('POST', `/wiki/api/pages/${p.id}/revisions/${list.revisions[0].id}/restore`, FIN_READ)).status).toBe(404)
 })
 
+db.test('restore sanitiza de novo o HTML da revisao', async () => {
+  await reset()
+  const p = await page('financeiro', 'P', { body: '<p>v1</p>' })
+  await req('PATCH', `/wiki/api/pages/${p.id}`, ROOT, { body: '<p>v2</p>' })
+  const sql = db.sql()
+  await sql`UPDATE kb_revisions SET body_html = '<p>ok</p><script>alert(1)</script><div onclick="x">d</div>' WHERE node_id = ${p.id}`
+  const [rev] = await sql`SELECT id FROM kb_revisions WHERE node_id = ${p.id}`
+  const res = await req('POST', `/wiki/api/pages/${p.id}/revisions/${rev.id}/restore`, ROOT)
+  expect(res.status).toBe(200)
+  expect((await j(res)).bodyHtml).toBe('<p>ok</p>d')
+  expect((await dbRow(p.id)).body_html).toBe('<p>ok</p>d')
+})
+
 db.test('delete de pagina remove revisoes (cascade) e responde 204 vazio com headers', async () => {
   await reset()
   const p = await page('financeiro', 'P', { body: '<p>v1</p>' })

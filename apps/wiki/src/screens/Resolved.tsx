@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { toRoute } from '../base-path'
 import { useToast } from '../components/Toast'
 import { api } from '../lib/api'
+import { LOAD_FAILED_TEXT, useLoadFailure } from '../lib/loadFailure'
 import { Cover } from './Cover'
 import { coverRedirect, type Outcome } from './coverRedirect'
 import { PageEdit } from './PageEdit'
@@ -14,10 +15,12 @@ export function Resolved() {
   const [query] = useSearchParams()
   const navigate = useNavigate()
   const toast = useToast()
+  const { failed, fail, reset } = useLoadFailure()
   const [shown, setShown] = useState<{ path: string; outcome: Outcome } | null>(null)
 
   useEffect(() => {
     let stale = false
+    reset()
     api
       .resolve(pathname.replace(/^\/+|\/+$/g, ''))
       .then((result) => {
@@ -30,12 +33,13 @@ export function Resolved() {
           setShown({ path: pathname, outcome })
         }
       })
-      .catch(toast.showError)
+      .catch((err) => !stale && fail(err))
     return () => {
       stale = true
     }
-  }, [pathname, navigate, toast.show, toast.showError])
+  }, [pathname, navigate, toast.show, fail, reset])
 
+  if (failed) return <p>{LOAD_FAILED_TEXT}</p>
   if (!shown || shown.path !== pathname || shown.outcome.action === 'redirect') return null
   const o = shown.outcome
   if (o.action === 'page') {

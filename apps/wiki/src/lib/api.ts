@@ -40,9 +40,13 @@ export function goToLogin() {
   window.location.href = `${BASE_PATH}/api/auth/login?next=${encodeURIComponent(rest)}`
 }
 
+// A 401 on a write must not navigate away: the editor would lose unsaved work (R20).
+export const shouldRedirectOn401 = (method: string | undefined) => (method ?? 'GET').toUpperCase() === 'GET'
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_PATH}/api${path}`, init)
   if (res.status === 401) {
+    if (!shouldRedirectOn401(init?.method)) throw new ApiError(401, 'nao-autenticado')
     goToLogin()
     return new Promise<T>(() => {}) // page is navigating away
   }

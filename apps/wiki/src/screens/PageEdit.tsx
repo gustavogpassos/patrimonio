@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { toRoute } from '../base-path'
 import { Editor, useWikiEditor } from '../components/Editor'
 import { SAVE_FIRST_TEXT, useToast } from '../components/Toast'
+import { LOAD_FAILED_TEXT, useLoadFailure } from '../lib/loadFailure'
 import { api, type PageData, type Revision, type TreeNode } from '../lib/api'
 import { formatDate, PAGE_TYPE_LABEL } from '../lib/format'
 import { useShell } from '../lib/shell'
@@ -20,20 +21,21 @@ const folderLabel = (nodes: TreeNode[], f: TreeNode) =>
 
 export function PageEdit(target: EditorTarget) {
   const { spaces } = useShell()
-  const toast = useToast()
+  const { failed, fail } = useLoadFailure()
   const [page, setPage] = useState<PageData | null>(null)
   const pageId = target.mode === 'edit' ? target.pageId : null
 
   useEffect(() => {
     if (!pageId) return
     let stale = false
-    api.page(pageId).then((p) => !stale && setPage(p)).catch(toast.showError)
+    api.page(pageId).then((p) => !stale && setPage(p)).catch((err) => !stale && fail(err))
     return () => {
       stale = true
     }
-  }, [pageId, toast.showError])
+  }, [pageId, fail])
 
   const spaceKey = target.mode === 'new' ? target.spaceKey : page?.spaceKey
+  if (failed) return <p>{LOAD_FAILED_TEXT}</p>
   if (target.mode === 'edit' && !page) return null
   // Without canEdit the editing URL shows the normal read view (R18).
   if (!spaces.find((s) => s.key === spaceKey)?.canEdit) {
@@ -64,6 +66,16 @@ function EditForm({ page, spaceKey, folderId }: { page: PageData | null; spaceKe
       initial.current = { title: page?.title ?? '', pageType: page?.pageType ?? '', html }
     },
   })
+
+  // Browser prompt when leaving the page with unsaved changes.
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      const current = { title, pageType, html: editor?.getHTML() ?? '' }
+      if (initial.current && discardNeedsConfirm(initial.current, current)) event.preventDefault()
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [title, pageType, editor])
 
   const destinations = moveDestinations(spaces)
   useEffect(() => {
@@ -100,9 +112,14 @@ function EditForm({ page, spaceKey, folderId }: { page: PageData | null; spaceKe
       navigate(toRoute(saved.path))
     })
 
-  const discard = () => {
+  // True when there are unsaved edits and the user declines to throw them away.
+  const keepEdits = () => {
     const current = { title, pageType, html: editor.getHTML() }
-    if (discardNeedsConfirm(initial.current ?? current, current) && !window.confirm('Descartar alterações?')) return
+    return discardNeedsConfirm(initial.current ?? current, current) && !window.confirm('Descartar alterações?')
+  }
+
+  const discard = () => {
+    if (keepEdits()) return
     navigate(page ? toRoute(page.path) : { pathname }) // new page: the cover URL without the query
   }
 
@@ -112,6 +129,7 @@ function EditForm({ page, spaceKey, folderId }: { page: PageData | null; spaceKe
       const [spaceId, parentId] = moveTo.split(':')
       const dest = spaces.find((s) => s.id === spaceId)
       if (!dest) return
+      if (keepEdits()) return
       if (moveNeedsConfirm(page.spaceId, spaceId) && !window.confirm(`Mover para ${dest.name}?`)) return
       const moved = await api.movePage(page.id, spaceId, parentId || null)
       await Promise.all([reloadTree(page.spaceKey), reloadTree(dest.key)]).catch(() => {})
@@ -120,7 +138,7 @@ function EditForm({ page, spaceKey, folderId }: { page: PageData | null; spaceKe
 
   const republish = (revId: string) =>
     run(async () => {
-      if (!page) return
+      if (!page || keepEdits()) return
       const restored = await api.restore(page.id, revId)
       navigate(toRoute(restored.path))
     })

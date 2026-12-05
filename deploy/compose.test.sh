@@ -114,6 +114,16 @@ if ! grep -q 'location /wiki/' "${ROOT}/deploy/nginx/intranet.conf"; then
   exit 1
 fi
 
+if ! grep -q 'client_max_body_size 12m' "${ROOT}/deploy/nginx/intranet.conf"; then
+  echo "FAIL: nginx missing client_max_body_size 12m"
+  exit 1
+fi
+
+if grep -q 'listen 8090' "${ROOT}/deploy/nginx/intranet.conf"; then
+  echo "FAIL: nginx still listens on 8090"
+  exit 1
+fi
+
 wiki_block="$(echo "${output}" | awk '
   /^  wiki:/ { found=1; print; next }
   found && /^  [a-zA-Z0-9_-]+:/ { exit }

@@ -119,3 +119,23 @@ test("class do span: só valor exato da lista", () => {
   }
   expect(clean(`<p class="fs-16" id="a" style="x:y">t</p>`)).toBe("<p>t</p>");
 });
+
+test("href: tabela de aceitos e rejeitados", () => {
+  const cases: [string, boolean][] = [
+    ["HTTP://x", false],
+    ["/WIKI/x", false],
+    ["/wiki/\\x", false],
+    ["/wiki/ok", true],
+    ["https://x", true],
+    ["http://x/a?b=1#c", true],
+    ["/wiki/a/b", true],
+    ["&#106;avascript:alert(1)", false],
+    ["java\tscript:alert(1)", false],
+    ["javascript:alert(1)", false],
+    ["//evil.test", false],
+    ["https://x\\@evil.test", false],
+  ];
+  for (const [href, ok] of cases) {
+    expect(clean(`<a href="${href}">t</a>`)).toBe(ok ? `<a href="${href}">t</a>` : "<a>t</a>");
+  }
+});

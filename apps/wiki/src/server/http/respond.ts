@@ -29,13 +29,18 @@ export const fail = (code: ErrorCode, status: number) => json({ error: code }, s
 export const notFound = () => fail('nao-encontrado', 404)
 export const badRequest = (code: ErrorCode) => new HttpError(code, 400)
 
-export async function readJsonObject(req: Request, code: ErrorCode): Promise<Record<string, unknown>> {
+// Parse a body text already read (so handlers can read it before taking a row lock).
+export function parseJsonObject(text: string, code: ErrorCode): Record<string, unknown> {
   let body: unknown
   try {
-    body = await req.json()
+    body = JSON.parse(text)
   } catch {
     throw badRequest(code)
   }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw badRequest(code)
   return body as Record<string, unknown>
+}
+
+export async function readJsonObject(req: Request, code: ErrorCode): Promise<Record<string, unknown>> {
+  return parseJsonObject(await req.text(), code)
 }

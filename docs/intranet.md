@@ -89,13 +89,13 @@ Leitor entra só em `setor-*`. Editor entra em `setor-*` e em `setor-*-editores`
 
 Efeito prático:
 
-- Todo setor lê o espaço `geral` na wiki e abre chamados.
+- Todo setor lê o espaço Home (grupo `wiki`) na wiki e abre chamados. `geral` é uma chave reservada, não um espaço.
 - Cada setor lê o próprio espaço. O editor desse espaço edita só ele.
 - Editores de TI são root da wiki: leem e editam todos os espaços e criam espaços.
 - `setor-ti` lê os outros espaços, abre o patrimônio e atende chamados.
 - Almoxarifado não vê o espaço `financeiro` e não abre o patrimônio.
 
-Grupo, pai e membro mudam no Authentik, sem publicar código. Inclusão num grupo que já existe vale no cookie seguinte (até 15 minutos) nos nossos sistemas, e no login seguinte na wiki. Um espaço novo na wiki pede, no Authentik, os grupos `wiki-{key}` e `wiki-{key}-editar` e o vínculo com os setores (pais de grupo, como na tabela acima).
+Grupo, pai e membro mudam no Authentik, sem publicar código. Inclusão num grupo que já existe vale no cookie seguinte (até 15 minutos) nos nossos sistemas. Na wiki, vale no próximo login nela, que acontece em no máximo 15 minutos, porque o cookie da wiki dura 900 s. Um espaço novo na wiki pede, no Authentik, os grupos `wiki-{key}` e `wiki-{key}-editar` e o vínculo com os setores (pais de grupo, como na tabela acima).
 
 Sair, em qualquer sistema, apaga os cookies do patrimônio, dos chamados e da wiki e em seguida abre o fluxo de invalidação do Authentik. Esse fluxo encerra a sessão de lá. O próximo acesso pede senha.
 

@@ -14,12 +14,14 @@ const PHRASES: Record<string, string> = {
   'pasta-com-conteudo': 'Esvazie a pasta antes de apagar.',
   'pasta-nao-move': 'Pasta não pode ser movida.',
   'corpo-grande': 'O texto é longo demais.',
+  'nao-autenticado': 'Sua sessão expirou. Abra a wiki em outra aba para entrar e depois salve de novo.',
 }
+export const GENERIC_ERROR_TEXT = 'Não foi possível concluir. Tente novamente.'
 export const SAVE_FIRST_TEXT = 'Salve a página antes de adicionar arquivos.'
 
 type ToastApi = {
   show: (text: string) => void
-  // Shows the phrase for an API error code; unknown codes show nothing.
+  // Shows the phrase for an API error code, or a generic one when there is none.
   showError: (err: unknown) => void
 }
 const Ctx = createContext<ToastApi>({ show: () => {}, showError: () => {} })
@@ -31,7 +33,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const showError = useCallback(
     (err: unknown) => {
       const phrase = err instanceof ApiError && err.code ? PHRASES[err.code] : undefined
-      if (phrase) show(phrase)
+      show(phrase ?? GENERIC_ERROR_TEXT)
     },
     [show],
   )

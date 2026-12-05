@@ -1,29 +1,31 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toRoute } from '../base-path'
-import { useToast } from '../components/Toast'
 import { api, type PageData } from '../lib/api'
+import { LOAD_FAILED_TEXT, useLoadFailure } from '../lib/loadFailure'
 import { formatDate, PAGE_TYPE_LABEL, spaceBg } from '../lib/format'
 import { useShell } from '../lib/shell'
 
 export function PageRead({ pageId }: { pageId: string }) {
   const [page, setPage] = useState<PageData | null>(null)
   const { spaces, setCurrent } = useShell()
-  const toast = useToast()
+  const { failed, fail, reset } = useLoadFailure()
 
   useEffect(() => {
     let stale = false
     setPage(null)
+    reset()
     api.page(pageId).then((p) => {
       if (stale) return
       setPage(p)
       setCurrent({ spaceKey: p.spaceKey, nodeId: p.id })
-    }).catch(toast.showError)
+    }).catch((err) => !stale && fail(err))
     return () => {
       stale = true
     }
-  }, [pageId, setCurrent, toast.showError])
+  }, [pageId, setCurrent, fail, reset])
 
+  if (failed) return <p>{LOAD_FAILED_TEXT}</p>
   if (!page) return null
   const canEdit = spaces.find((s) => s.key === page.spaceKey)?.canEdit ?? false
   const hasFiles = page.attachments.length > 0

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toRoute } from '../base-path'
 import { useToast } from '../components/Toast'
@@ -8,6 +8,16 @@ import { MISSING_TEXT } from './coverRedirect'
 import { groupsForKey, validateNewKey } from './spacesLogic'
 
 const input = 'w-full rounded border border-stone-300 px-2 py-1'
+const COLOR_NAMES: Record<string, string> = {
+  '#1d4ed8': 'Azul',
+  '#0f766e': 'Verde-azulado',
+  '#b45309': 'Âmbar',
+  '#be123c': 'Rosa',
+  '#6d28d9': 'Violeta',
+  '#3f6212': 'Verde-oliva',
+  '#0e7490': 'Ciano',
+  '#44403c': 'Cinza',
+}
 const btn = 'rounded border border-stone-300 px-3 py-1 text-sm hover:bg-stone-100'
 
 function ColorPicker({ name, value, onChange }: { name: string; value: string; onChange: (c: string) => void }) {
@@ -15,7 +25,7 @@ function ColorPicker({ name, value, onChange }: { name: string; value: string; o
     <div className="flex gap-2" role="radiogroup" aria-label="Cor">
       {SPACE_COLORS.map((c) => (
         <label key={c} className="cursor-pointer">
-          <input type="radio" name={name} value={c} checked={value === c} onChange={() => onChange(c)} className="peer sr-only" />
+          <input type="radio" name={name} value={c} aria-label={COLOR_NAMES[c]} checked={value === c} onChange={() => onChange(c)} className="peer sr-only" />
           <span className={`block h-6 w-6 rounded peer-checked:ring-2 peer-checked:ring-stone-900 peer-checked:ring-offset-2 peer-focus-visible:ring-2 ${spaceBg(c)}`} />
         </label>
       ))}
@@ -67,12 +77,12 @@ function CreateForm({ onCreated }: { onCreated: () => void }) {
       <Groups {...groups} />
       <label className="block text-sm">
         Nome
-        <input className={input} value={name} onChange={(e) => setName(e.target.value)} />
+        <input className={input} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <ColorPicker name="new-color" value={color} onChange={setColor} />
       <label className="block text-sm">
         Descrição
-        <textarea className={input} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <textarea className={input} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
       </label>
       <button type="submit" className={btn}>Criar espaço</button>
     </form>
@@ -109,13 +119,13 @@ function Row({ space, focused, onSaved }: { space: AdminSpace; focused: boolean;
         {!home && (
           <label className="block text-sm">
             Nome
-            <input className={input} value={name} onChange={(e) => setName(e.target.value)} />
+            <input className={input} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
         )}
         <ColorPicker name={`color-${space.id}`} value={color} onChange={setColor} />
         <label className="block text-sm">
           Descrição
-          <textarea className={input} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <textarea className={input} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
         <Groups readGroup={space.readGroup} editGroup={space.editGroup} />
         <button type="submit" className={btn}>Salvar</button>
@@ -130,20 +140,22 @@ export function SpacesAdmin({ reloadSpaces }: { reloadSpaces: () => Promise<void
   const [query] = useSearchParams()
   const [list, setList] = useState<AdminSpace[] | null>(null)
 
-  const load = () =>
-    api
-      .adminSpaces()
-      .then(setList)
-      .catch((err) => {
-        if (err instanceof ApiError && err.status === 404) {
-          toast.show(MISSING_TEXT)
-          navigate(toRoute('/wiki/home'), { replace: true })
-        } else toast.showError(err)
-      })
+  const load = useCallback(
+    () =>
+      api
+        .adminSpaces()
+        .then(setList)
+        .catch((err) => {
+          if (err instanceof ApiError && err.status === 404) {
+            toast.show(MISSING_TEXT)
+            navigate(toRoute('/wiki/home'), { replace: true })
+          } else toast.showError(err)
+        }),
+    [navigate, toast.show, toast.showError],
+  )
   useEffect(() => {
-    load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount
-  }, [])
+    void load()
+  }, [load])
 
   const changed = () => Promise.all([load(), reloadSpaces()]).catch(toast.showError)
 

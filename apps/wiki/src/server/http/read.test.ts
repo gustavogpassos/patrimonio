@@ -1,4 +1,4 @@
-import { expect } from 'bun:test'
+import { expect, spyOn } from 'bun:test'
 import { useTestDatabase } from '../db/test-db'
 import { cookieFor, ENV, makeHandler, ORIGIN } from './test-helpers'
 
@@ -145,8 +145,14 @@ db.test('search: postgres error -> empty results, nothing logged with q', async 
   const { createHandler } = await import('../index')
   const failing = (() => { throw new Error('boom') }) as any
   const h = createHandler({ sql: failing as any, env: ENV, now: () => 1_000_000, log: (l) => lines.push(l) })
-  const res = await h(new Request(ORIGIN + '/wiki/api/search?q=segredo', { headers: { cookie: cookieFor(ROOT) } }))
-  expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ results: [] })
+  const errors = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const res = await h(new Request(ORIGIN + '/wiki/api/search?q=segredo', { headers: { cookie: cookieFor(ROOT) } }))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ results: [] })
+    expect(errors.mock.calls).toEqual([['search-error']]) // the search handler logs through console.error
+  } finally {
+    errors.mockRestore()
+  }
   expect(lines.join('\n')).not.toContain('segredo')
 })

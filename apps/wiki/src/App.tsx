@@ -5,6 +5,7 @@ import { Search } from './components/Search'
 import { Sidebar } from './components/Sidebar'
 import { ToastProvider } from './components/Toast'
 import { api, type Space } from './lib/api'
+import { LOAD_FAILED_TEXT } from './lib/loadFailure'
 import { ShellProvider } from './lib/shell'
 import { Resolved } from './screens/Resolved'
 import { SpacesAdmin } from './screens/SpacesAdmin'
@@ -50,16 +51,18 @@ function Layout({ spaces, root, reloadSpaces }: { spaces: Space[]; root: boolean
 export default function App() {
   const [spaces, setSpaces] = useState<Space[] | null>(null)
   const [root, setRoot] = useState(false)
+  const [failed, setFailed] = useState(false)
   const reloadSpaces = useCallback(() => api.spaces().then(setSpaces), [])
 
   useEffect(() => {
     // A 401 here sends the browser to the login (see lib/api.ts).
-    api.session().then((s) => { setRoot(s.root); return reloadSpaces() }).catch(() => {})
+    api.session().then((s) => { setRoot(s.root); return reloadSpaces() }).catch(() => setFailed(true))
   }, [reloadSpaces])
 
   return (
     <ToastProvider>
       <BrowserRouter basename={BASE_PATH}>{spaces && <Layout spaces={spaces} root={root} reloadSpaces={reloadSpaces} />}</BrowserRouter>
+      {failed && !spaces && <p className="p-4">{LOAD_FAILED_TEXT}</p>}
     </ToastProvider>
   )
 }

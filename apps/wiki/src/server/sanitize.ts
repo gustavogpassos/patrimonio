@@ -1,7 +1,7 @@
 import sanitizeHtml from "sanitize-html";
 
 const MAX_LENGTH = 200_000;
-const HREF_RE = /^(?:https?:\/\/\S+|\/wiki\/[^/\s]\S*)$/i;
+const HREF_RE = /^(?:https?:\/\/[^\s\\]+|\/wiki\/[^/\s\\][^\s\\]*)$/;
 const IMG_SRC_RE = /^\/wiki\/api\/files\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const SPAN_CLASSES = new Set(["fs-12", "fs-14", "fs-16", "fs-18", "fs-24", "fs-32"]);
 

@@ -122,7 +122,7 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
 if (import.meta.main) {
   const sql = await openDatabase(process.env.DATABASE_URL!)
   const port = Number(process.env.PORT ?? 8789)
-  Bun.serve({ hostname: '0.0.0.0', port, fetch: createHandler({
+  Bun.serve({ hostname: '0.0.0.0', port, maxRequestBodySize: 12 * 1024 * 1024, fetch: createHandler({
       sql,
       env: {
         INTRANET_IP: process.env.INTRANET_IP,
