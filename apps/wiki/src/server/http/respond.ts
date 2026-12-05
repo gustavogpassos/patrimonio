@@ -1,0 +1,41 @@
+export type ErrorCode =
+  | 'nao-autenticado'
+  | 'nao-encontrado'
+  | 'titulo-vazio'
+  | 'nome-repetido'
+  | 'tipo-invalido'
+  | 'chave-invalida'
+  | 'chave-repetida'
+  | 'arquivo-grande'
+  | 'arquivo-invalido'
+  | 'limite-arquivos'
+  | 'pasta-com-conteudo'
+  | 'pasta-nao-move'
+  | 'corpo-grande'
+
+// Throw from any handler; the router turns it into `{ error: code }` with this status.
+export class HttpError extends Error {
+  code: ErrorCode
+  status: number
+  constructor(code: ErrorCode, status: number) {
+    super(code)
+    this.code = code
+    this.status = status
+  }
+}
+
+export const json = (data: unknown, status = 200) => Response.json(data, { status })
+export const fail = (code: ErrorCode, status: number) => json({ error: code }, status)
+export const notFound = () => fail('nao-encontrado', 404)
+export const badRequest = (code: ErrorCode) => new HttpError(code, 400)
+
+export async function readJsonObject(req: Request, code: ErrorCode): Promise<Record<string, unknown>> {
+  let body: unknown
+  try {
+    body = await req.json()
+  } catch {
+    throw badRequest(code)
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw badRequest(code)
+  return body as Record<string, unknown>
+}
