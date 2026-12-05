@@ -1,4 +1,4 @@
-import { seal } from '@/server/session'
+import { sealEquipmentLookup } from '@/server/session'
 
 export type PatrimonioEquipment = {
   id: number
@@ -7,7 +7,7 @@ export type PatrimonioEquipment = {
   status: string
 }
 
-type Caller = { sub: string; email: string }
+type Caller = { sub: string }
 
 export class PatrimonioError extends Error {
   status: number
@@ -25,16 +25,15 @@ function patrimonioOrigin(): string {
   return raw.replace(/\/$/, '')
 }
 
-function sessionCookie(caller: Caller): string {
+function lookupAuthorization(caller: Caller): string {
   const now = Math.floor(Date.now() / 1000)
-  const token = seal(['patrimonio'], caller.sub, caller.email, now)
-  return `patrimonio_session=${token}`
+  return `Bearer ${sealEquipmentLookup(caller.sub, now)}`
 }
 
 async function call(caller: Caller, path: string): Promise<Response> {
   try {
     return await fetch(`${patrimonioOrigin()}/patrimonio${path}`, {
-      headers: { Cookie: sessionCookie(caller) },
+      headers: { Authorization: lookupAuthorization(caller) },
     })
   } catch {
     throw new PatrimonioError(502, UNAVAILABLE)

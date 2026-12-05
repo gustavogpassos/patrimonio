@@ -1,7 +1,17 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createPublicKey,
+  randomBytes,
+  verify,
+  type KeyObject,
+} from 'node:crypto'
 
 const SESSION_TTL = 900
 const AUX_TTL = 300
+const AUD = 'patrimonio'
+const EQUIPMENT_LOOKUP_AUD = 'patrimonio-equipment'
 
 function getSessionKey(): Buffer {
   const raw = process.env.SESSION_SECRET
@@ -38,51 +48,58 @@ export function seal(
   email: string,
   now: number,
 ): string {
-  const key = getSessionKey()
+  return encrypt({ aud: AUD, groups, sub, email, exp: now + SESSION_TTL })
+}
+
+function encrypt(payload: Record<string, unknown>): string {
   const iv = randomBytes(12)
-  const exp = now + SESSION_TTL
-  const payload = JSON.stringify({ groups, sub, email, exp })
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const cipher = createCipheriv('aes-256-gcm', getSessionKey(), iv)
   const encrypted = Buffer.concat([
-    cipher.update(payload, 'utf8'),
+    cipher.update(JSON.stringify(payload), 'utf8'),
     cipher.final(),
   ])
   const tag = cipher.getAuthTag()
   return base64urlEncode(Buffer.concat([iv, encrypted, tag]))
 }
 
+function decrypt(token: string): Record<string, unknown> | null {
+  try {
+    const buf = base64urlDecode(token)
+    if (buf.length < 12 + 16) return null
+    const decipher = createDecipheriv('aes-256-gcm', getSessionKey(), buf.subarray(0, 12))
+    decipher.setAuthTag(buf.subarray(buf.length - 16))
+    const plain = Buffer.concat([
+      decipher.update(buf.subarray(12, buf.length - 16)),
+      decipher.final(),
+    ]).toString('utf8')
+    const payload: unknown = JSON.parse(plain)
+    return payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
 export function open(
   token: string,
   now: number,
 ): { groups: string[]; sub: string; email: string } | null {
-  try {
-    const key = getSessionKey()
-    const buf = base64urlDecode(token)
-    if (buf.length < 12 + 16) return null
-    const iv = buf.subarray(0, 12)
-    const tag = buf.subarray(buf.length - 16)
-    const ciphertext = buf.subarray(12, buf.length - 16)
-    const decipher = createDecipheriv('aes-256-gcm', key, iv)
-    decipher.setAuthTag(tag)
-    const plain = Buffer.concat([
-      decipher.update(ciphertext),
-      decipher.final(),
-    ]).toString('utf8')
-    const payload = JSON.parse(plain) as {
-      groups?: unknown
-      sub?: unknown
-      email?: unknown
-      exp?: unknown
-    }
-    if (typeof payload.exp !== 'number' || now >= payload.exp) return null
-    if (typeof payload.sub !== 'string') return null
-    if (!Array.isArray(payload.groups)) return null
-    const groups = payload.groups.filter((g): g is string => typeof g === 'string')
-    const email = typeof payload.email === 'string' ? payload.email : ''
-    return { groups, sub: payload.sub, email }
-  } catch {
-    return null
-  }
+  const payload = decrypt(token)
+  if (!payload || payload.aud !== AUD) return null
+  if (typeof payload.exp !== 'number' || now >= payload.exp) return null
+  if (typeof payload.sub !== 'string') return null
+  if (!Array.isArray(payload.groups)) return null
+  const groups = payload.groups.filter((g): g is string => typeof g === 'string')
+  const email = typeof payload.email === 'string' ? payload.email : ''
+  return { groups, sub: payload.sub, email }
+}
+
+// Read-only credential minted by chamados for GET /api/equipment (sealEquipmentLookup there).
+export function openEquipmentLookup(token: string, now: number): { sub: string } | null {
+  const payload = decrypt(token)
+  if (!payload || payload.aud !== EQUIPMENT_LOOKUP_AUD) return null
+  if (typeof payload.exp !== 'number' || now >= payload.exp) return null
+  if (typeof payload.sub !== 'string') return null
+  return { sub: payload.sub }
 }
 
 export function hasGroup(groups: string[], name: string): boolean {
@@ -206,6 +223,63 @@ export function readIdToken(
     return { sub: payload.sub, email, groups }
   } catch {
     return null
+  }
+}
+
+// Must stay identical in apps/wiki, apps/chamados and apps/patrimonio.
+// ponytail: RS256 only (Authentik's default RSA signing key); an EC key would need ES256 here.
+const jwksCache = new Map<string, Map<string, KeyObject>>()
+
+async function idTokenKey(
+  jwksUrl: string,
+  kid: string,
+  doFetch: typeof fetch,
+): Promise<KeyObject | null> {
+  let keys = jwksCache.get(jwksUrl)
+  if (!keys?.has(kid)) {
+    const res = await doFetch(jwksUrl)
+    if (!res.ok) return null
+    const body = (await res.json()) as { keys?: unknown }
+    keys = new Map()
+    for (const jwk of Array.isArray(body.keys) ? body.keys : []) {
+      if (!jwk || jwk.kty !== 'RSA' || typeof jwk.kid !== 'string' || jwk.use === 'enc') continue
+      try {
+        keys.set(jwk.kid, createPublicKey({ key: jwk, format: 'jwk' }))
+      } catch {
+        // malformed key: skip it
+      }
+    }
+    jwksCache.set(jwksUrl, keys)
+  }
+  return keys.get(kid) ?? null
+}
+
+const withSlash = (s: string) => (s.endsWith('/') ? s : `${s}/`)
+
+// Checks the signature against the provider JWKS, then iss, aud and exp.
+export async function verifyIdToken(
+  idToken: string,
+  opts: { issuer: string; clientId: string; now: number; fetch?: typeof fetch },
+): Promise<boolean> {
+  try {
+    const parts = idToken.split('.')
+    if (parts.length !== 3) return false
+    const [h, p, s] = parts as [string, string, string]
+    const header = JSON.parse(Buffer.from(h, 'base64url').toString('utf8')) as Record<string, unknown>
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string') return false
+    const issuer = withSlash(opts.issuer)
+    const key = await idTokenKey(`${issuer}jwks/`, header.kid, opts.fetch ?? fetch)
+    if (!key) return false
+    if (!verify('RSA-SHA256', Buffer.from(`${h}.${p}`), key, Buffer.from(s, 'base64url'))) {
+      return false
+    }
+    const c = JSON.parse(Buffer.from(p, 'base64url').toString('utf8')) as Record<string, unknown>
+    if (typeof c.iss !== 'string' || withSlash(c.iss) !== issuer) return false
+    const aud = Array.isArray(c.aud) ? c.aud : [c.aud]
+    if (!aud.includes(opts.clientId)) return false
+    return typeof c.exp === 'number' && opts.now < c.exp
+  } catch {
+    return false
   }
 }
 

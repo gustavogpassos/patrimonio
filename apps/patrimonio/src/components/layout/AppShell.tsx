@@ -198,7 +198,12 @@ export function AppShell() {
   }
 
   function handleLogout() {
-    window.location.assign(`${BASE_PATH}/api/auth/logout`)
+    // POST only: a GET logout could be triggered by any site (top-level navigation)
+    const form = document.createElement('form')
+    form.method = 'post'
+    form.action = `${BASE_PATH}/api/auth/logout`
+    document.body.append(form)
+    form.submit()
   }
 
   async function handleBackup() {

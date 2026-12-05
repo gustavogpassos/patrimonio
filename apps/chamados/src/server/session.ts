@@ -1,7 +1,18 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createPublicKey,
+  randomBytes,
+  verify,
+  type KeyObject,
+} from 'node:crypto'
 
 const SESSION_TTL = 900
 const AUX_TTL = 300
+const AUD = 'chamados'
+const EQUIPMENT_LOOKUP_AUD = 'patrimonio-equipment'
+const EQUIPMENT_LOOKUP_TTL = 60
 
 function getSessionKey(): Buffer {
   const raw = process.env.SESSION_SECRET
@@ -38,13 +49,19 @@ export function seal(
   email: string,
   now: number,
 ): string {
-  const key = getSessionKey()
+  return encrypt({ aud: AUD, groups, sub, email, exp: now + SESSION_TTL })
+}
+
+// Read-only credential for patrimonio's GET /api/equipment (openEquipmentLookup there).
+export function sealEquipmentLookup(sub: string, now: number): string {
+  return encrypt({ aud: EQUIPMENT_LOOKUP_AUD, sub, exp: now + EQUIPMENT_LOOKUP_TTL })
+}
+
+function encrypt(payload: Record<string, unknown>): string {
   const iv = randomBytes(12)
-  const exp = now + SESSION_TTL
-  const payload = JSON.stringify({ groups, sub, email, exp })
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const cipher = createCipheriv('aes-256-gcm', getSessionKey(), iv)
   const encrypted = Buffer.concat([
-    cipher.update(payload, 'utf8'),
+    cipher.update(JSON.stringify(payload), 'utf8'),
     cipher.final(),
   ])
   const tag = cipher.getAuthTag()
@@ -69,11 +86,13 @@ export function open(
       decipher.final(),
     ]).toString('utf8')
     const payload = JSON.parse(plain) as {
+      aud?: unknown
       groups?: unknown
       sub?: unknown
       email?: unknown
       exp?: unknown
     }
+    if (payload.aud !== AUD) return null
     if (typeof payload.exp !== 'number' || now >= payload.exp) return null
     if (typeof payload.sub !== 'string') return null
     if (!Array.isArray(payload.groups)) return null
@@ -206,6 +225,63 @@ export function readIdToken(
     return { sub: payload.sub, email, groups }
   } catch {
     return null
+  }
+}
+
+// Must stay identical in apps/wiki, apps/chamados and apps/patrimonio.
+// ponytail: RS256 only (Authentik's default RSA signing key); an EC key would need ES256 here.
+const jwksCache = new Map<string, Map<string, KeyObject>>()
+
+async function idTokenKey(
+  jwksUrl: string,
+  kid: string,
+  doFetch: typeof fetch,
+): Promise<KeyObject | null> {
+  let keys = jwksCache.get(jwksUrl)
+  if (!keys?.has(kid)) {
+    const res = await doFetch(jwksUrl)
+    if (!res.ok) return null
+    const body = (await res.json()) as { keys?: unknown }
+    keys = new Map()
+    for (const jwk of Array.isArray(body.keys) ? body.keys : []) {
+      if (!jwk || jwk.kty !== 'RSA' || typeof jwk.kid !== 'string' || jwk.use === 'enc') continue
+      try {
+        keys.set(jwk.kid, createPublicKey({ key: jwk, format: 'jwk' }))
+      } catch {
+        // malformed key: skip it
+      }
+    }
+    jwksCache.set(jwksUrl, keys)
+  }
+  return keys.get(kid) ?? null
+}
+
+const withSlash = (s: string) => (s.endsWith('/') ? s : `${s}/`)
+
+// Checks the signature against the provider JWKS, then iss, aud and exp.
+export async function verifyIdToken(
+  idToken: string,
+  opts: { issuer: string; clientId: string; now: number; fetch?: typeof fetch },
+): Promise<boolean> {
+  try {
+    const parts = idToken.split('.')
+    if (parts.length !== 3) return false
+    const [h, p, s] = parts as [string, string, string]
+    const header = JSON.parse(Buffer.from(h, 'base64url').toString('utf8')) as Record<string, unknown>
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string') return false
+    const issuer = withSlash(opts.issuer)
+    const key = await idTokenKey(`${issuer}jwks/`, header.kid, opts.fetch ?? fetch)
+    if (!key) return false
+    if (!verify('RSA-SHA256', Buffer.from(`${h}.${p}`), key, Buffer.from(s, 'base64url'))) {
+      return false
+    }
+    const c = JSON.parse(Buffer.from(p, 'base64url').toString('utf8')) as Record<string, unknown>
+    if (typeof c.iss !== 'string' || withSlash(c.iss) !== issuer) return false
+    const aud = Array.isArray(c.aud) ? c.aud : [c.aud]
+    if (!aud.includes(opts.clientId)) return false
+    return typeof c.exp === 'number' && opts.now < c.exp
+  } catch {
+    return false
   }
 }
 

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { createDecipheriv } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
-import { hasGroup, open, seal, sessionCookie } from '@/server/session'
+import { hasGroup, seal, sessionCookie } from '@/server/session'
 
 const TEST_SESSION_SECRET = Buffer.from(new Uint8Array(32).fill(7)).toString(
   'base64',
@@ -52,15 +53,17 @@ async function waitForStdout(
   return buffer.includes(needle)
 }
 
-function cookieValue(cookieHeader: string | null, name: string): string | undefined {
-  if (!cookieHeader) return undefined
-  for (const part of cookieHeader.split(';')) {
-    const trimmed = part.trim()
-    const eq = trimmed.indexOf('=')
-    if (eq === -1) continue
-    if (trimmed.slice(0, eq) === name) return trimmed.slice(eq + 1)
+function decryptToken(token: string): Record<string, unknown> | null {
+  try {
+    const buf = Buffer.from(token, 'base64url')
+    const key = Buffer.from(TEST_SESSION_SECRET, 'base64')
+    const d = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12))
+    d.setAuthTag(buf.subarray(buf.length - 16))
+    const plain = Buffer.concat([d.update(buf.subarray(12, buf.length - 16)), d.final()])
+    return JSON.parse(plain.toString('utf8')) as Record<string, unknown>
+  } catch {
+    return null
   }
-  return undefined
 }
 
 function startPatrimonioStub() {
@@ -73,10 +76,17 @@ function startPatrimonioStub() {
     port: 0,
     fetch(req) {
       const url = new URL(req.url)
-      const token = cookieValue(req.headers.get('cookie'), 'patrimonio_session')
+      // mirrors patrimonio's openEquipmentLookup: read-only token, own audience
+      const bearer = /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1]
+      const lookup = bearer ? decryptToken(bearer) : null
       const now = Math.floor(Date.now() / 1000)
-      const session = token ? open(token, now) : null
-      if (!session?.groups.includes('patrimonio')) {
+      if (
+        lookup?.aud !== 'patrimonio-equipment' ||
+        typeof lookup.exp !== 'number' ||
+        lookup.exp > now + 60 ||
+        now >= lookup.exp ||
+        req.headers.get('cookie')
+      ) {
         return new Response('Não autorizado.', { status: 401 })
       }
       if (url.pathname === '/patrimonio/api/equipment' && req.method === 'GET') {
@@ -475,8 +485,17 @@ describe('tickets API', () => {
     expect(patched.state).toBe('em_andamento')
   })
 
-  test('GET logout clears both apps and the wiki, then redirects to Authentik', async () => {
+  test('GET logout does nothing', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/chamados/api/auth/logout`, {
+      redirect: 'manual',
+    })
+    expect(res.status).toBe(404)
+    expect(res.headers.getSetCookie()).toEqual([])
+  })
+
+  test('POST logout clears both apps and the wiki, then redirects to Authentik', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/chamados/api/auth/logout`, {
+      method: 'POST',
       redirect: 'manual',
     })
     expect(res.status).toBe(302)

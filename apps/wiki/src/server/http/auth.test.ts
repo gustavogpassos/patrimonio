@@ -1,4 +1,4 @@
-import { createCipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createSign, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { describe, expect, test } from 'bun:test'
 import { call, cookieFor, CSP, ENV, expectSecurityHeaders, makeHandler, NOW } from './test-helpers'
 
@@ -11,9 +11,22 @@ const headersOk = (res: Response) =>
     csp: CSP,
   })
 
+const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
+const IDP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const JWKS_URL = `${ENV.AUTHENTIK_ISSUER}jwks/`
+
+// id_token as Authentik signs it: RS256 with kid, iss = issuer, aud = client_id.
 function jwt(claims: Record<string, unknown>) {
-  const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
-  return `${enc({ alg: 'none' })}.${enc(claims)}.`
+  const data = `${enc({ alg: 'RS256', kid: 'idp' })}.${enc({ iss: ENV.AUTHENTIK_ISSUER, aud: 'wiki', exp: NOW + 300, ...claims })}`
+  return `${data}.${createSign('RSA-SHA256').update(data).sign(IDP_KEY.privateKey).toString('base64url')}`
+}
+
+// Serves the JWKS; every other URL is the token endpoint.
+function idp(tokenEndpoint: (url: string, init?: RequestInit) => Promise<Response>) {
+  return (async (url: string | URL | Request, init?: RequestInit) =>
+    String(url) === JWKS_URL
+      ? Response.json({ keys: [{ ...IDP_KEY.publicKey.export({ format: 'jwk' }), kid: 'idp', use: 'sig' }] })
+      : tokenEndpoint(String(url), init)) as typeof fetch
 }
 
 describe('middleware', () => {
@@ -136,13 +149,23 @@ describe('auth', () => {
     }
   })
 
+  test('callback com id_token sem assinatura valida ou de outro cliente: 401 sem sessao', async () => {
+    const unsigned = `${enc({ alg: 'none' })}.${enc({ iss: ENV.AUTHENTIK_ISSUER, aud: 'wiki', exp: NOW + 300, sub: 's1', groups: ['wiki', 'wiki-geral-editar'] })}.`
+    for (const idToken of [unsigned, jwt({ sub: 's1', groups: ['wiki'], aud: 'chamados' }), jwt({ sub: 's1', groups: ['wiki'], exp: NOW })]) {
+      const f = idp(async () => Response.json({ id_token: idToken }))
+      const res = await call(makeHandler({} as never, f), 'GET', '/wiki/api/auth/callback?code=c&state=S1', { cookie: aux })
+      expect(res.status).toBe(401)
+      expect(res.headers.getSetCookie().some((c) => c.startsWith('wiki_session='))).toBe(false)
+    }
+  })
+
   test('callback com sucesso sela sessao e redireciona', async () => {
     let seen: { url: string; body: URLSearchParams } | undefined
-    const f = async (url: string | URL | Request, init?: RequestInit) => {
-      seen = { url: String(url), body: init!.body as URLSearchParams }
+    const f = idp(async (url, init) => {
+      seen = { url, body: init!.body as URLSearchParams }
       return Response.json({ id_token: jwt({ sub: 's1', email: 'a@b.c', name: 'Ana', groups: ['wiki'] }) })
-    }
-    const hh = makeHandler({} as never, f as never)
+    })
+    const hh = makeHandler({} as never, f)
     const res = await call(hh, 'GET', '/wiki/api/auth/callback?code=CODE&state=S1', { cookie: aux })
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/wiki/home')
@@ -166,8 +189,8 @@ describe('auth', () => {
   })
 
   test('callback redireciona para /wiki + next', async () => {
-    const f = async () => Response.json({ id_token: jwt({ sub: 's1', groups: ['wiki'] }) })
-    const res = await call(makeHandler({} as never, f as never), 'GET', '/wiki/api/auth/callback?code=c&state=S1', {
+    const f = idp(async () => Response.json({ id_token: jwt({ sub: 's1', groups: ['wiki'] }) }))
+    const res = await call(makeHandler({} as never, f), 'GET', '/wiki/api/auth/callback?code=c&state=S1', {
       cookie: 'wiki_state=S1; wiki_pkce=V1; wiki_next=/geral/guia',
     })
     expect(res.headers.get('location')).toBe('/wiki/geral/guia')

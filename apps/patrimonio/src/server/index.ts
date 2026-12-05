@@ -49,12 +49,14 @@ import {
   logoutCookies,
   hasGroup,
   open,
+  openEquipmentLookup,
   randomState,
   readIdToken,
   safeNext,
   seal,
   sessionCookie,
   sessionSecretValid,
+  verifyIdToken,
 } from '@/server/session'
 
 const PORT = Number(process.env.PORT ?? 8787)
@@ -200,11 +202,16 @@ async function handleAuth(req: Request, url: URL): Promise<Response | null> {
     if (typeof tokenJson.id_token !== 'string') {
       return new Response('Não foi possível concluir o login.', { status: 502 })
     }
-    const claims = readIdToken(tokenJson.id_token)
+    const now = Math.floor(Date.now() / 1000)
+    const verified = await verifyIdToken(tokenJson.id_token, {
+      issuer,
+      clientId: 'patrimonio',
+      now,
+    })
+    const claims = verified ? readIdToken(tokenJson.id_token) : null
     if (!claims) {
       return new Response('Não foi possível concluir o login.', { status: 502 })
     }
-    const now = Math.floor(Date.now() / 1000)
     let token: string
     try {
       token = seal(claims.groups, claims.sub, claims.email, now)
@@ -222,7 +229,7 @@ async function handleAuth(req: Request, url: URL): Promise<Response | null> {
     return new Response(null, { status: 302, headers })
   }
 
-  if (path === '/api/auth/logout' && (method === 'GET' || method === 'POST')) {
+  if (path === '/api/auth/logout' && method === 'POST') {
     const headers = new Headers({ Location: AUTHENTIK_LOGOUT_PATH })
     for (const cookie of logoutCookies()) headers.append('Set-Cookie', cookie)
     return new Response(null, { status: 302, headers })
@@ -467,7 +474,16 @@ Bun.serve({
         const now = Math.floor(Date.now() / 1000)
         const session = sessionToken ? open(sessionToken, now) : null
         if (!session || !hasGroup(session.groups, 'patrimonio')) {
-          return new Response('Não autorizado.', { status: 401 })
+          // chamados reads the equipment list with its own read-only token, nothing else
+          const bearer = /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1]
+          const lookupAllowed =
+            url.pathname === '/api/equipment' &&
+            req.method === 'GET' &&
+            bearer !== undefined &&
+            openEquipmentLookup(bearer, now) !== null
+          if (!lookupAllowed) {
+            return new Response('Não autorizado.', { status: 401 })
+          }
         }
       }
 

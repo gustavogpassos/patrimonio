@@ -11,6 +11,7 @@ import {
   safeNext,
   seal,
   sessionCookie,
+  verifyIdToken,
 } from '../session'
 import { fail } from './respond'
 import type { PublicRoute } from './router'
@@ -91,7 +92,11 @@ export function authRoutes(deps: { env: AuthEnv; fetch: typeof fetch; now: () =>
         } catch {
           return denied()
         }
-        const actor = typeof idToken === 'string' ? readIdToken(idToken) : null
+        const actor =
+          typeof idToken === 'string' &&
+          (await verifyIdToken(idToken, { issuer, clientId: 'wiki', now: deps.now(), fetch: deps.fetch }))
+            ? readIdToken(idToken)
+            : null
         if (!actor) return denied()
 
         const next = safeNext(cookieValue(cookies, 'wiki_next'))

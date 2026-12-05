@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { createCipheriv, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
@@ -7,6 +8,15 @@ import { seal, sessionCookie } from '@/server/session'
 const TEST_SESSION_SECRET = Buffer.from(new Uint8Array(32).fill(7)).toString(
   'base64',
 )
+
+// Seals an arbitrary payload the way any app holding SESSION_SECRET could.
+function sealRaw(payload: Record<string, unknown>): string {
+  const iv = randomBytes(12)
+  const key = Buffer.from(TEST_SESSION_SECRET, 'base64')
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const enc = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()])
+  return Buffer.concat([iv, enc, cipher.getAuthTag()]).toString('base64url')
+}
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -112,8 +122,9 @@ describe('base path /patrimonio', () => {
     expect(typeof body.activeCount).toBe('number')
   })
 
-  test('GET logout clears both apps and the wiki, then redirects to Authentik', async () => {
+  test('POST logout clears both apps and the wiki, then redirects to Authentik', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/auth/logout`, {
+      method: 'POST',
       redirect: 'manual',
     })
     expect(res.status).toBe(302)
@@ -125,6 +136,54 @@ describe('base path /patrimonio', () => {
     expect(cookies).toContain('chamados_session=;')
     expect(cookies).toContain('jwt=;')
     expect(cookies).not.toContain('authentik_session')
+  })
+
+  test('GET logout does nothing', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/auth/logout`, {
+      redirect: 'manual',
+    })
+    expect(res.status).toBe(404)
+    expect(res.headers.getSetCookie()).toEqual([])
+  })
+
+  test('session minted by another app (aud chamados or none) returns 401', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 900
+    for (const aud of ['chamados', undefined]) {
+      const token = sealRaw({ aud, groups: ['patrimonio'], sub: 's', email: '', exp })
+      const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/equipment`, {
+        headers: { Cookie: `patrimonio_session=${token}` },
+      })
+      expect(res.status).toBe(401)
+    }
+  })
+
+  test('equipment lookup token reads GET /api/equipment and nothing else', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 60
+    const auth = { Authorization: `Bearer ${sealRaw({ aud: 'patrimonio-equipment', sub: 's', exp })}` }
+    const base = `http://127.0.0.1:${port}/patrimonio/api`
+
+    const list = await fetch(`${base}/equipment?q=x&page=1&pageSize=8`, { headers: auth })
+    expect(list.status).toBe(200)
+    expect(Array.isArray(((await list.json()) as { items?: unknown }).items)).toBe(true)
+
+    for (const [method, path] of [
+      ['POST', '/equipment'],
+      ['GET', '/dashboard'],
+      ['GET', '/equipment/next-asset-tag'],
+      ['GET', '/backup'],
+    ] as const) {
+      const res = await fetch(`${base}${path}`, { method, headers: auth })
+      expect(res.status).toBe(401)
+    }
+
+    const asCookie = await fetch(`${base}/equipment`, {
+      headers: { Cookie: `patrimonio_session=${auth.Authorization.slice(7)}` },
+    })
+    expect(asCookie.status).toBe(401)
+
+    const expired = sealRaw({ aud: 'patrimonio-equipment', sub: 's', exp: exp - 120 })
+    const late = await fetch(`${base}/equipment`, { headers: { Authorization: `Bearer ${expired}` } })
+    expect(late.status).toBe(401)
   })
 
   test('GET /api/dashboard without prefix returns 404', async () => {

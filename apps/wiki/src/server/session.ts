@@ -1,4 +1,12 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createPublicKey,
+  randomBytes,
+  verify,
+  type KeyObject,
+} from 'node:crypto'
 
 const SESSION_TTL = 900
 const AUX_TTL = 300
@@ -169,6 +177,63 @@ export function readIdToken(idToken: string): SessionActor | null {
     return { sub: c.sub, email, name: name.slice(0, 200), groups }
   } catch {
     return null
+  }
+}
+
+// Must stay identical in apps/wiki, apps/chamados and apps/patrimonio.
+// ponytail: RS256 only (Authentik's default RSA signing key); an EC key would need ES256 here.
+const jwksCache = new Map<string, Map<string, KeyObject>>()
+
+async function idTokenKey(
+  jwksUrl: string,
+  kid: string,
+  doFetch: typeof fetch,
+): Promise<KeyObject | null> {
+  let keys = jwksCache.get(jwksUrl)
+  if (!keys?.has(kid)) {
+    const res = await doFetch(jwksUrl)
+    if (!res.ok) return null
+    const body = (await res.json()) as { keys?: unknown }
+    keys = new Map()
+    for (const jwk of Array.isArray(body.keys) ? body.keys : []) {
+      if (!jwk || jwk.kty !== 'RSA' || typeof jwk.kid !== 'string' || jwk.use === 'enc') continue
+      try {
+        keys.set(jwk.kid, createPublicKey({ key: jwk, format: 'jwk' }))
+      } catch {
+        // malformed key: skip it
+      }
+    }
+    jwksCache.set(jwksUrl, keys)
+  }
+  return keys.get(kid) ?? null
+}
+
+const withSlash = (s: string) => (s.endsWith('/') ? s : `${s}/`)
+
+// Checks the signature against the provider JWKS, then iss, aud and exp.
+export async function verifyIdToken(
+  idToken: string,
+  opts: { issuer: string; clientId: string; now: number; fetch?: typeof fetch },
+): Promise<boolean> {
+  try {
+    const parts = idToken.split('.')
+    if (parts.length !== 3) return false
+    const [h, p, s] = parts as [string, string, string]
+    const header = JSON.parse(Buffer.from(h, 'base64url').toString('utf8')) as Record<string, unknown>
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string') return false
+    const issuer = withSlash(opts.issuer)
+    const key = await idTokenKey(`${issuer}jwks/`, header.kid, opts.fetch ?? fetch)
+    if (!key) return false
+    if (!verify('RSA-SHA256', Buffer.from(`${h}.${p}`), key, Buffer.from(s, 'base64url'))) {
+      return false
+    }
+    const c = JSON.parse(Buffer.from(p, 'base64url').toString('utf8')) as Record<string, unknown>
+    if (typeof c.iss !== 'string' || withSlash(c.iss) !== issuer) return false
+    const aud = Array.isArray(c.aud) ? c.aud : [c.aud]
+    if (!aud.includes(opts.clientId)) return false
+    return typeof c.exp === 'number' && opts.now < c.exp
+  } catch {
+    return false
   }
 }
 
