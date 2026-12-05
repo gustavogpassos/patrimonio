@@ -8,7 +8,7 @@ Uma instituição, na rede interna. Quatro sistemas na primeira entrega, cada um
 
 - Authentik: contas, grupos, senha e biblioteca de aplicações.
 - Patrimônio: o sistema que já existe, em `apps/patrimonio`.
-- Wiki.js: imagem oficial, sem fork.
+- Wiki: sistema próprio em `apps/wiki`, desenho em `docs/superpowers/specs/2026-12-05-wiki.md`.
 - Chamados: sistema novo, fila curta, repositório deste mesmo monorepo em `apps/chamados`.
 
 Contratos entram depois, no prefixo `/contratos`. Não fazem parte desta entrega.
@@ -18,7 +18,8 @@ Contratos entram depois, no prefixo `/contratos`. Não fazem parte desta entrega
 ```
 install.sh                      wrapper da URL histórica; executa apps/patrimonio/install.sh
 apps/patrimonio/                sistema de patrimônio (Bun, React, prefixo /patrimonio)
-apps/chamados/                  sistema de chamados (ainda não existe)
+apps/chamados/                  sistema de chamados (Bun, React, prefixo /chamados)
+apps/wiki/                      wiki (Bun, React, prefixo /wiki)
 deploy/compose.yml              Compose da intranet
 deploy/nginx/intranet.conf
 deploy/setup.sh
@@ -43,18 +44,16 @@ O nginx é a única porta publicada. O Postgres não tem porta no host. Os conta
 | `http://IP/authentik/` | login e biblioteca |
 | `http://IP/patrimonio/` | patrimônio |
 | `http://IP/chamados/` | chamados |
-| `http://IP:8081/` | wiki |
+| `http://IP/wiki/` | wiki |
 
 O nginx encaminha o prefixo inteiro, sem cortá-lo. Quem monta link, rota e cookie é o sistema.
 
 - Patrimônio: `basename` `/patrimonio` no React Router, `base` `/patrimonio/` no Vite, API em `/patrimonio/api`.
 - Chamados: o mesmo, com `/chamados`.
 - Authentik: `AUTHENTIK_WEB__PATH=/authentik/`. A base URL é só esquema e host, `http://IP`. Imagem no mínimo `2025.12`, porque essa linha tem vários pais por grupo e o cookie de sessão em `Path=/authentik/`.
-- Wiki.js não aceita pasta. Fica na porta `8081`, na raiz desse host.
+- Wiki: o mesmo, com `/wiki`. Os detalhes estão na spec da wiki.
 
-Cookies dos nossos sistemas: `httpOnly`, `SameSite=Lax`, sem `Domain`, `Path` igual ao prefixo, valor cifrado, validade de 15 minutos. Nomes: `patrimonio_session` e `chamados_session`. Um cookie com `Path=/patrimonio` não segue para `/chamados` nem para a porta da wiki.
-
-O cookie da wiki usa `Path=/`. O navegador o envia também para as outras portas desse IP. Isso fica aceito.
+Cookies dos nossos sistemas: `httpOnly`, `SameSite=Lax`, sem `Domain`, `Path` igual ao prefixo, valor cifrado, validade de 15 minutos. Nomes: `patrimonio_session`, `chamados_session` e `wiki_session`. Um cookie com `Path=/patrimonio` não segue para `/chamados` nem para `/wiki`. O cookie da wiki usa `Path=/wiki`.
 
 ## Identidade
 
@@ -90,36 +89,19 @@ Leitor entra só em `setor-*`. Editor entra em `setor-*` e em `setor-*-editores`
 
 Efeito prático:
 
-- Todo setor lê `geral/...` na wiki e abre chamados.
-- Cada setor lê a própria pasta. O editor dessa pasta edita só ela.
-- Editores de `ti` editam `ti/...` e `geral/...`.
-- `setor-ti` lê as outras pastas, abre o patrimônio e atende chamados.
-- Almoxarifado não vê `financeiro/...` e não abre o patrimônio.
+- Todo setor lê o espaço `geral` na wiki e abre chamados.
+- Cada setor lê o próprio espaço. O editor desse espaço edita só ele.
+- Editores de TI são root da wiki: leem e editam todos os espaços e criam espaços.
+- `setor-ti` lê os outros espaços, abre o patrimônio e atende chamados.
+- Almoxarifado não vê o espaço `financeiro` e não abre o patrimônio.
 
-Grupo, pai e membro mudam no Authentik, sem publicar código. Inclusão num grupo que já existe vale no cookie seguinte (até 15 minutos) nos nossos sistemas, e no login seguinte na wiki. Grupo novo só libera conteúdo quando a regra correspondente existe. Na wiki, isso é uma regra de caminho com o mesmo nome. Um grupo extra, fora do par setor e editor, continua podendo ser criado pelo mesmo caminho.
+Grupo, pai e membro mudam no Authentik, sem publicar código. Inclusão num grupo que já existe vale no cookie seguinte (até 15 minutos) nos nossos sistemas, e no login seguinte na wiki. Um espaço novo na wiki pede, no Authentik, os grupos `wiki-{key}` e `wiki-{key}-editar` e o vínculo com os setores (pais de grupo, como na tabela acima).
 
-Sair, em qualquer sistema, apaga os cookies do patrimônio, dos chamados e da wiki e em seguida abre o fluxo de invalidação do Authentik. Esse fluxo encerra a sessão de lá. O próximo acesso pede senha. O botão da wiki em `/logout` entra na mesma cadeia.
+Sair, em qualquer sistema, apaga os cookies do patrimônio, dos chamados e da wiki e em seguida abre o fluxo de invalidação do Authentik. Esse fluxo encerra a sessão de lá. O próximo acesso pede senha.
 
 ## Wiki
 
-Imagem oficial do Wiki.js, banco `wiki` no Postgres interno, login OpenID Connect.
-
-Grupos criados uma vez na wiki, com os mesmos nomes do Authentik. Mapeamento de grupos ligado, claim `groups`, e remoção dos grupos que o token deixou de trazer.
-
-Regras de página, caminho sem barra no começo:
-
-| Grupo | Caminho | Permissão |
-| --- | --- | --- |
-| `wiki` | `geral` | ler |
-| `wiki-geral-editar` | `geral` | editar |
-| `wiki-almoxarifado` | `almoxarifado` | ler |
-| `wiki-almoxarifado-editar` | `almoxarifado` | editar |
-| `wiki-financeiro` | `financeiro` | ler |
-| `wiki-financeiro-editar` | `financeiro` | editar |
-| `wiki-ti` | `ti` | ler |
-| `wiki-ti-editar` | `ti` | editar |
-
-Uma página nova entra na pasta do setor. Um setor novo é um grupo novo no Authentik e uma regra nova na wiki.
+Sistema próprio em `apps/wiki`, database `wiki` no Postgres interno, login OpenID Connect. O desenho completo (espaços, papéis, rotas) está em `docs/superpowers/specs/2026-12-05-wiki.md`.
 
 ## Patrimônio
 
@@ -161,7 +143,7 @@ Um Docker Compose na máquina da intranet. Imagens com tag fixa no repositório,
 `deploy/setup.sh` pergunta o IP da rede e a senha de administrador do Authentik. Usuário e senha de cada database, e o `AUTHENTIK_SECRET_KEY`, são gerados e gravados em `deploy/.env`, modo `600`. O endereço do banco, dentro da rede, é o hostname `postgres`. O script grava nos clientes OIDC os endereços:
 
 - `http://IP/patrimonio/api/auth/callback`
-- `http://IP:8081/` mais o caminho de callback que o Wiki.js exibir
+- `http://IP/wiki/api/auth/callback`
 - `http://IP/chamados/api/auth/callback`
 
 `deploy/update.sh` faz `git pull` na raiz, `pg_dump` de cada database (ficam as cinco cópias mais recentes em `deploy/backups/`), sobe de novo e aplica as migrações pendentes. O `.env` e o volume do Postgres permanecem. Se a migração falha, o script para e indica o dump. Não restaura sozinho.

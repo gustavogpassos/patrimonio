@@ -179,7 +179,7 @@ entries:
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
       redirect_uris:
         - matching_mode: strict
-          url: !Format ["http://%s:8090/login/wiki/callback", !Env INTRANET_IP]
+          url: !Format ["http://%s/wiki/api/auth/callback", !Env INTRANET_IP]
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
@@ -220,7 +220,7 @@ entries:
     attrs:
       name: Wiki
       slug: wiki
-      meta_launch_url: !Format ["http://%s:8090/", !Env INTRANET_IP]
+      meta_launch_url: !Format ["http://%s/wiki/", !Env INTRANET_IP]
       policy_engine_mode: any
       provider: !Find [authentik_providers_oauth2.oauth2provider, [name, wiki]]
   - model: authentik_core.application

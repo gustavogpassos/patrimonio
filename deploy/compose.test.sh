@@ -19,6 +19,7 @@ PATRIMONIO_DB_PASSWORD=test
 CHAMADOS_DB_PASSWORD=test
 SESSION_SECRET=test
 CHAMADOS_OIDC_SECRET=test
+WIKI_OIDC_SECRET=test
 PATRIMONIO_OIDC_SECRET=test
 EOF
 
@@ -87,16 +88,10 @@ nginx_block="$(echo "${output}" | awk '
 ')"
 
 has_nginx_80=false
-has_nginx_8090=false
 if echo "${output}" | grep -q '80:80'; then
   has_nginx_80=true
 elif echo "${nginx_block}" | grep -q 'published: "80"'; then
   has_nginx_80=true
-fi
-if echo "${output}" | grep -q '8090:8090'; then
-  has_nginx_8090=true
-elif echo "${nginx_block}" | grep -q 'published: "8090"'; then
-  has_nginx_8090=true
 fi
 
 if [[ "${has_nginx_80}" != true ]]; then
@@ -104,8 +99,39 @@ if [[ "${has_nginx_80}" != true ]]; then
   exit 1
 fi
 
-if [[ "${has_nginx_8090}" != true ]]; then
-  echo "FAIL: missing nginx port mapping 8090:8090"
+if echo "${output}" | grep -q '8090'; then
+  echo "FAIL: port 8090 still present"
+  exit 1
+fi
+
+if echo "${output}" | grep -q 'requarks/wiki'; then
+  echo "FAIL: requarks/wiki image still present"
+  exit 1
+fi
+
+if ! grep -q 'location /wiki/' "${ROOT}/deploy/nginx/intranet.conf"; then
+  echo "FAIL: nginx missing location /wiki/"
+  exit 1
+fi
+
+wiki_block="$(echo "${output}" | awk '
+  /^  wiki:/ { found=1; print; next }
+  found && /^  [a-zA-Z0-9_-]+:/ { exit }
+  found { print }
+')"
+
+if [[ -z "${wiki_block}" ]]; then
+  echo "FAIL: missing wiki service"
+  exit 1
+fi
+
+if postgres_publishes_port "${wiki_block}"; then
+  echo "FAIL: wiki service has host port mapping"
+  exit 1
+fi
+
+if ! echo "${wiki_block}" | grep -q 'PORT: "8789"'; then
+  echo "FAIL: wiki service missing PORT 8789"
   exit 1
 fi
 

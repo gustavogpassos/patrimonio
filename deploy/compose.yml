@@ -26,7 +26,6 @@ services:
     image: nginx:1.28
     ports:
       - "80:80"
-      - "8090:8090"
     volumes:
       - ./nginx/intranet.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
@@ -93,16 +92,16 @@ services:
     restart: unless-stopped
 
   wiki:
-    image: requarks/wiki:2.5.316
+    build:
+      context: ../apps/wiki
+      dockerfile: Dockerfile
     environment:
-      DB_TYPE: postgres
-      DB_HOST: postgres
-      DB_PORT: "5432"
-      DB_USER: wiki
-      DB_PASS: ${WIKI_DB_PASSWORD}
-      DB_NAME: wiki
-    volumes:
-      - ./wiki/oidc-definition.yml:/wiki/server/modules/authentication/oidc/definition.yml:ro
+      DATABASE_URL: postgres://wiki:${WIKI_DB_PASSWORD}@postgres:5432/wiki
+      SESSION_SECRET: ${SESSION_SECRET}
+      AUTHENTIK_ISSUER: http://authentik:9000/authentik/application/o/wiki/
+      INTRANET_IP: ${INTRANET_IP}
+      WIKI_OIDC_SECRET: ${WIKI_OIDC_SECRET}
+      PORT: "8789"
     networks:
       - intranet
     depends_on:
