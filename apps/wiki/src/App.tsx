@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom'
 import { BASE_PATH } from './base-path'
 import { Search } from './components/Search'
@@ -11,7 +11,7 @@ import { SpacesAdmin } from './screens/SpacesAdmin'
 
 const wide = () => window.matchMedia('(min-width: 768px)').matches
 
-function Layout({ spaces }: { spaces: Space[] }) {
+function Layout({ spaces, root, reloadSpaces }: { spaces: Space[]; root: boolean; reloadSpaces: () => Promise<void> }) {
   const [menu, setMenu] = useState(wide)
   const { pathname } = useLocation()
   useEffect(() => {
@@ -19,7 +19,7 @@ function Layout({ spaces }: { spaces: Space[] }) {
   }, [pathname])
 
   return (
-    <ShellProvider spaces={spaces}>
+    <ShellProvider spaces={spaces} root={root}>
       <div className="flex h-screen flex-col">
         <header className="flex items-center gap-3 border-b border-stone-200 px-4 py-2">
           <button type="button" className="rounded border border-stone-300 px-2 py-1 text-sm md:hidden" onClick={() => setMenu((m) => !m)}>
@@ -37,7 +37,7 @@ function Layout({ spaces }: { spaces: Space[] }) {
           <Sidebar open={menu} />
           <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8">
             <Routes>
-              <Route path="/espacos" element={<SpacesAdmin />} />
+              <Route path="/espacos" element={<SpacesAdmin reloadSpaces={reloadSpaces} />} />
               <Route path="*" element={<Resolved />} />
             </Routes>
           </main>
@@ -49,15 +49,17 @@ function Layout({ spaces }: { spaces: Space[] }) {
 
 export default function App() {
   const [spaces, setSpaces] = useState<Space[] | null>(null)
+  const [root, setRoot] = useState(false)
+  const reloadSpaces = useCallback(() => api.spaces().then(setSpaces), [])
 
   useEffect(() => {
     // A 401 here sends the browser to the login (see lib/api.ts).
-    api.session().then(() => api.spaces()).then(setSpaces).catch(() => {})
-  }, [])
+    api.session().then((s) => { setRoot(s.root); return reloadSpaces() }).catch(() => {})
+  }, [reloadSpaces])
 
   return (
     <ToastProvider>
-      <BrowserRouter basename={BASE_PATH}>{spaces && <Layout spaces={spaces} />}</BrowserRouter>
+      <BrowserRouter basename={BASE_PATH}>{spaces && <Layout spaces={spaces} root={root} reloadSpaces={reloadSpaces} />}</BrowserRouter>
     </ToastProvider>
   )
 }

@@ -74,7 +74,7 @@ function Rows({ a, parentId, expand }: { a: Actions; parentId: string | null; ex
 }
 
 export function Cover({ spaceKey, expandFolderId }: { spaceKey: string; expandFolderId: string | null }) {
-  const { spaces, trees, loadTree, reloadTree, setCurrent } = useShell()
+  const { spaces, root, trees, loadTree, reloadTree, setCurrent } = useShell()
   const toast = useToast()
   const space = spaces.find((s) => s.key === spaceKey)
   const nodes = trees[spaceKey]
@@ -94,6 +94,9 @@ export function Cover({ spaceKey, expandFolderId }: { spaceKey: string; expandFo
     <article>
       <h1 className="text-2xl font-semibold">{space.name}</h1>
       {space.description && <p className="mt-2 text-stone-700">{space.description}</p>}
+      {root && (
+        <Link to={`/espacos?espaco=${space.key}`} className={`${btn} mt-2 inline-block`}>Gerenciar espaço</Link>
+      )}
 
       {space.key === 'home' && (
         <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

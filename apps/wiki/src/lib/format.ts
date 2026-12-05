@@ -17,6 +17,7 @@ const SPACE_BG: Record<string, string> = {
   '#0e7490': 'bg-[#0e7490]',
   '#44403c': 'bg-[#44403c]',
 }
+export const SPACE_COLORS = Object.keys(SPACE_BG)
 export const spaceBg = (color: string) => SPACE_BG[color] ?? 'bg-stone-600'
 
 const dateFmt = new Intl.DateTimeFormat('pt-BR', {

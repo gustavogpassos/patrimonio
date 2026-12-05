@@ -6,6 +6,7 @@ export type Current = { spaceKey: string; nodeId: string | null }
 
 type Shell = {
   spaces: Space[]
+  root: boolean
   trees: Record<string, TreeNode[]>
   loadTree: (key: string) => void // no-op when already loaded or loading
   reloadTree: (key: string) => Promise<void>
@@ -20,7 +21,7 @@ export const useShell = () => {
   return s
 }
 
-export function ShellProvider({ spaces, children }: { spaces: Space[]; children: ReactNode }) {
+export function ShellProvider({ spaces, root, children }: { spaces: Space[]; root: boolean; children: ReactNode }) {
   const [trees, setTrees] = useState<Record<string, TreeNode[]>>({})
   const [current, setCurrent] = useState<Current | null>(null)
   const requested = useRef(new Set<string>())
@@ -38,5 +39,5 @@ export function ShellProvider({ spaces, children }: { spaces: Space[]; children:
     [reloadTree],
   )
 
-  return <Ctx value={{ spaces, trees, loadTree, reloadTree, current, setCurrent }}>{children}</Ctx>
+  return <Ctx value={{ spaces, root, trees, loadTree, reloadTree, current, setCurrent }}>{children}</Ctx>
 }
