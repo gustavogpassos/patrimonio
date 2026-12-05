@@ -171,7 +171,7 @@ function EditForm({ page, spaceKey, folderId }: { page: PageData | null; spaceKe
 
       <section className="text-sm">
         <h2 className="font-semibold">Anexos</h2>
-        <div onClick={() => !canUpload(pageId) && toast.show(SAVE_FIRST_TEXT)}>
+        <div>
           <input
             type="file"
             aria-label="Adicionar anexo"
@@ -182,6 +182,7 @@ function EditForm({ page, spaceKey, folderId }: { page: PageData | null; spaceKe
               void upload(input.files?.[0]).then(() => (input.value = ''))
             }}
           />
+          {!canUpload(pageId) && <p className="mt-1 text-stone-600">{SAVE_FIRST_TEXT}</p>}
         </div>
         <ul className="mt-2 space-y-1">
           {attachments.map((f) => (

@@ -86,6 +86,7 @@ export function useWikiEditor({ initialHtml, pageId, onCreate }: Options): Tipta
         strike: false,
         horizontalRule: false,
         underline: false,
+        trailingNode: false, // its first transaction would append an empty <p> after the snapshot and fake a change
         heading: { levels: [2, 3] },
         link: { openOnClick: false },
       }),
