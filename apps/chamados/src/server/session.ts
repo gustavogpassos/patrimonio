@@ -119,6 +119,10 @@ export function logoutCookies(): string[] {
     expiredCookie('chamados_next', '/chamados'),
     expiredCookie('chamados_pkce', '/chamados'),
     expiredCookie('chamados_state', '/chamados'),
+    expiredCookie('wiki_session', '/wiki'),
+    expiredCookie('wiki_next', '/wiki'),
+    expiredCookie('wiki_pkce', '/wiki'),
+    expiredCookie('wiki_state', '/wiki'),
     expiredCookie('jwt', '/'),
   ]
 }
