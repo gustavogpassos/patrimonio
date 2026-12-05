@@ -14,7 +14,7 @@ set +a
 
 : "${WIKI_ADMIN_PASSWORD:?}"
 
-WIKI_URL="http://127.0.0.1:8081"
+WIKI_URL="http://127.0.0.1:8090"
 
 LOGIN_MUTATION='mutation ($username: String!, $password: String!, $strategy: String!) {
   authentication {

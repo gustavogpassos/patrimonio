@@ -13,8 +13,8 @@ set +a
 : "${WIKI_OIDC_SECRET:?WIKI_OIDC_SECRET obrigatório}"
 : "${WIKI_ADMIN_PASSWORD:?WIKI_ADMIN_PASSWORD obrigatório}"
 
-WIKI_URL="http://127.0.0.1:8081"
-SITE_URL="http://${INTRANET_IP}:8081"
+WIKI_URL="http://127.0.0.1:8090"
+SITE_URL="http://${INTRANET_IP}:8090"
 
 LOGIN_MUTATION='mutation ($username: String!, $password: String!, $strategy: String!) {
   authentication {
@@ -158,7 +158,7 @@ import subprocess
 import sys
 
 JWT = os.environ["JWT"]
-WIKI_URL = "http://127.0.0.1:8081"
+WIKI_URL = "http://127.0.0.1:8090"
 SITE_URL = os.environ["SITE_URL"]
 INTRANET_IP = os.environ["INTRANET_IP"]
 WIKI_OIDC_SECRET = os.environ["WIKI_OIDC_SECRET"]
@@ -276,7 +276,7 @@ for name, path, kind in GROUPS:
         {
             "id": by_name[name],
             "name": name,
-            "redirectOnLogin": "",
+            "redirectOnLogin": "/geral" if name == "wiki" else "",
             "permissions": perms,
             "pageRules": [rule],
         },
@@ -309,18 +309,18 @@ oidc_config = [
     {"key": "clientSecret", "value": cfg(WIKI_OIDC_SECRET)},
     {
         "key": "authorizationURL",
-        "value": cfg(f"http://{INTRANET_IP}/authentik/application/o/wiki/authorize/"),
+        "value": cfg(f"http://{INTRANET_IP}/authentik/application/o/authorize/"),
     },
     {
         "key": "tokenURL",
-        "value": cfg("http://authentik:9000/authentik/application/o/wiki/token/"),
+        "value": cfg("http://authentik:9000/authentik/application/o/token/"),
     },
     {
         "key": "userInfoURL",
-        "value": cfg("http://authentik:9000/authentik/application/o/wiki/userinfo/"),
+        "value": cfg("http://authentik:9000/authentik/application/o/userinfo/"),
     },
     {"key": "skipUserProfile", "value": cfg(False)},
-    {"key": "issuer", "value": cfg(f"http://{INTRANET_IP}/authentik/application/o/wiki/")},
+    {"key": "issuer", "value": cfg("http://authentik:9000/authentik/application/o/wiki/")},
     {"key": "emailClaim", "value": cfg("email")},
     {"key": "displayNameClaim", "value": cfg("name")},
     {"key": "pictureClaim", "value": cfg("picture")},
@@ -348,7 +348,7 @@ strategies = [
         "displayName": "Authentik",
         "order": 1,
         "isEnabled": True,
-        "selfRegistration": False,
+        "selfRegistration": True,
         "domainWhitelist": [],
         "autoEnrollGroups": [],
         "config": oidc_config,

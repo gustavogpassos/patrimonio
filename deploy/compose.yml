@@ -26,7 +26,7 @@ services:
     image: nginx:1.28
     ports:
       - "80:80"
-      - "8081:8081"
+      - "8090:8090"
     volumes:
       - ./nginx/intranet.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
@@ -101,6 +101,8 @@ services:
       DB_USER: wiki
       DB_PASS: ${WIKI_DB_PASSWORD}
       DB_NAME: wiki
+    volumes:
+      - ./wiki/oidc-definition.yml:/wiki/server/modules/authentication/oidc/definition.yml:ro
     networks:
       - intranet
     depends_on:

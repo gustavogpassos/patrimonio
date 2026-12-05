@@ -87,16 +87,16 @@ nginx_block="$(echo "${output}" | awk '
 ')"
 
 has_nginx_80=false
-has_nginx_8081=false
+has_nginx_8090=false
 if echo "${output}" | grep -q '80:80'; then
   has_nginx_80=true
 elif echo "${nginx_block}" | grep -q 'published: "80"'; then
   has_nginx_80=true
 fi
-if echo "${output}" | grep -q '8081:8081'; then
-  has_nginx_8081=true
-elif echo "${nginx_block}" | grep -q 'published: "8081"'; then
-  has_nginx_8081=true
+if echo "${output}" | grep -q '8090:8090'; then
+  has_nginx_8090=true
+elif echo "${nginx_block}" | grep -q 'published: "8090"'; then
+  has_nginx_8090=true
 fi
 
 if [[ "${has_nginx_80}" != true ]]; then
@@ -104,8 +104,8 @@ if [[ "${has_nginx_80}" != true ]]; then
   exit 1
 fi
 
-if [[ "${has_nginx_8081}" != true ]]; then
-  echo "FAIL: missing nginx port mapping 8081:8081"
+if [[ "${has_nginx_8090}" != true ]]; then
+  echo "FAIL: missing nginx port mapping 8090:8090"
   exit 1
 fi
 
