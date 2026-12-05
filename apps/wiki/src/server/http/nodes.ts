@@ -54,10 +54,10 @@ function parsePageType(v: unknown): string {
   if (typeof v !== 'string' || !PAGE_TYPES.includes(v)) throw badRequest('tipo-invalido')
   return v
 }
-function parseBody(v: unknown): string {
+function parseBody(v: unknown): { html: string; imageIds: string[] } {
   if (typeof v !== 'string') throw badRequest('titulo-vazio')
   try {
-    return sanitizePageHtml(v).html
+    return sanitizePageHtml(v)
   } catch (e) {
     if (e instanceof BodyTooLargeError) throw badRequest('corpo-grande')
     throw e
@@ -98,6 +98,19 @@ async function lockNode(tx: SQL, c: Ctx, id: string, edit: boolean): Promise<Nod
   const ok = n && (edit ? canEdit(c.actor.groups, n.space_key) : canRead(c.actor.groups, n.space_key))
   if (!ok) throw nf()
   return n
+}
+
+// Drops image rows that neither the new body nor any stored revision references. Attachments are never touched.
+// Must run after the old body was inserted into kb_revisions.
+async function deleteOrphanImages(tx: SQL, nodeId: string, keepIds: string[]) {
+  const keep = `{${keepIds.join(',')}}` // ids come from the sanitizer's uuid regex
+  await tx`
+    DELETE FROM kb_files f
+    WHERE f.node_id = ${nodeId} AND f.role = 'image'
+      AND NOT (f.id = ANY(${keep}::uuid[]))
+      AND NOT EXISTS (
+        SELECT 1 FROM kb_revisions r
+        WHERE r.node_id = f.node_id AND position('/wiki/api/files/' || f.id::text in r.body_html) > 0)`
 }
 
 async function assertFolder(sql: SQL, parentId: string | null, spaceId: string) {
@@ -179,7 +192,7 @@ export const nodesRoutes: Route[] = [
       if (b.kind !== 'page' && b.kind !== 'folder') throw badRequest('tipo-invalido')
       const { title, slug } = parseTitle(b.title)
       const pageType = b.kind === 'page' ? parsePageType(b.pageType) : null
-      const html = b.kind === 'page' ? parseBody(b.body ?? '') : null
+      const html = b.kind === 'page' ? parseBody(b.body ?? '').html : null
       const parentId = parseParent(b.parentId)
       const { sub, name } = c.actor
       const id = await conflictSafe(() =>
@@ -221,14 +234,16 @@ export const nodesRoutes: Route[] = [
         const title = t?.title ?? n.title
         if (t) await assertNoSibling(tx, n.space_id, n.parent_id, t.slug, n.id)
         const pageType = 'pageType' in b ? parsePageType(b.pageType) : n.page_type
-        const html = 'body' in b ? parseBody(b.body) : n.body_html
+        const parsed = 'body' in b ? parseBody(b.body) : null
+        const html = parsed ? parsed.html : n.body_html
         const bodyChanged = html !== n.body_html
-        if (!bodyChanged && title === n.title && pageType === n.page_type) return
         if (bodyChanged) {
           await tx`
             INSERT INTO kb_revisions (node_id, body_html, editor_sub, editor_name)
             VALUES (${n.id}, ${n.body_html}, ${n.updated_by_sub}, ${n.updated_by_name})`
         }
+        if (parsed) await deleteOrphanImages(tx, n.id, parsed.imageIds)
+        if (!bodyChanged && title === n.title && pageType === n.page_type) return
         await tx`
           UPDATE kb_nodes SET title = ${title}, page_type = ${pageType}, body_html = ${html},
             updated_at = now(), updated_by_sub = ${sub}, updated_by_name = ${name}
@@ -301,6 +316,7 @@ export const nodesRoutes: Route[] = [
           UPDATE kb_nodes SET body_html = ${rev.body_html}, updated_at = now(),
             updated_by_sub = ${sub}, updated_by_name = ${name}
           WHERE id = ${n.id}`
+        await deleteOrphanImages(tx, n.id, sanitizePageHtml(rev.body_html).imageIds)
       })
       return json(await pageView(c.sql, c.params.id!))
     },

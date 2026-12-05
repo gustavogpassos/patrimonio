@@ -4,6 +4,7 @@ import { openDatabase } from './db/migrate'
 import { authRoutes, type AuthEnv } from './http/auth'
 import { fail, HttpError, json, notFound } from './http/respond'
 import { matchRoute, type Route } from './http/router'
+import { filesRoutes } from './http/files'
 import { nodesRoutes } from './http/nodes'
 import { spacesRoutes } from './http/spaces'
 import { open } from './session'
@@ -28,6 +29,7 @@ const routes: Route[] = [
   },
   ...spacesRoutes,
   ...nodesRoutes,
+  ...filesRoutes,
 ]
 
 const SECURITY_HEADERS: Record<string, string> = {
