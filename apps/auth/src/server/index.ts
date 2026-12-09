@@ -1,0 +1,99 @@
+import type { SQL } from 'bun'
+import { bootstrapAdmin } from './db/bootstrap'
+import { openDatabase } from './db/schema'
+
+export type Deps = {
+  sql: SQL
+  now?: () => number // unix seconds
+  log?: (line: string) => void
+  distDir?: string // built front end; default `dist` next to the app
+}
+
+export class HttpError extends Error {
+  code: string
+  status: number
+  constructor(code: string, status: number) {
+    super(code)
+    this.code = code
+    this.status = status
+  }
+}
+
+type Route = { method: string; pattern: string; handler: (req: Request, url: URL, params: Record<string, string>) => Response | Promise<Response> }
+
+const json = (data: unknown, status = 200) => Response.json(data, { status })
+const fail = (code: string, status: number) => json({ error: code }, status)
+
+// Later tasks: add their routes here.
+const routes: Route[] = [{ method: 'GET', pattern: '/auth/api/health', handler: () => json({}) }]
+
+export function matchRoute(
+  list: Route[],
+  method: string,
+  path: string,
+): { route: Route; params: Record<string, string> } | null {
+  const parts = path.split('/')
+  for (const route of list) {
+    if (route.method !== method) continue
+    const pat = route.pattern.split('/')
+    if (pat.length !== parts.length) continue
+    const params: Record<string, string> = {}
+    let ok = true
+    for (const [i, seg] of pat.entries()) {
+      if (seg.startsWith(':')) {
+        try {
+          params[seg.slice(1)] = decodeURIComponent(parts[i]!)
+        } catch {
+          ok = false
+        }
+        if (parts[i] === '') ok = false
+      } else if (seg !== parts[i]) ok = false
+      if (!ok) break
+    }
+    if (ok) return { route, params }
+  }
+  return null
+}
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'Cache-Control': 'private, no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'same-origin',
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy':
+    "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+}
+
+export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
+  const log = deps.log ?? console.log
+
+  return async (req) => {
+    let pattern = 'unmatched'
+    let res: Response
+    try {
+      const url = new URL(req.url)
+      const hit = matchRoute(routes, req.method, url.pathname)
+      if (hit) {
+        pattern = hit.route.pattern
+        res = await hit.route.handler(req, url, hit.params)
+      } else res = fail('nao-encontrado', 404)
+    } catch (e) {
+      // Unexpected errors: empty body, no details.
+      res = e instanceof HttpError ? fail(e.code, e.status) : json({}, 500)
+      if (!(e instanceof HttpError)) log('error')
+    }
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v)
+    log(`${req.method} ${pattern} ${res.status}`)
+    return res
+  }
+}
+
+if (import.meta.main) {
+  const sql = await openDatabase(process.env.DATABASE_URL!)
+  console.log(`admin bootstrap: ${await bootstrapAdmin(sql, process.env.AUTH_ADMIN_PASSWORD)}`)
+  // Sessions past either limit (10 h absolute, 1 h idle).
+  await sql`DELETE FROM sessions WHERE created_at < now() - interval '36000 seconds' OR last_seen_at < now() - interval '3600 seconds'`
+  const port = Number(process.env.PORT ?? 8790)
+  Bun.serve({ hostname: '0.0.0.0', port, fetch: createHandler({ sql }) })
+  console.log(`Auth ouvindo em http://0.0.0.0:${port}`)
+}
