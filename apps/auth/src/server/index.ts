@@ -1,6 +1,7 @@
 import type { SQL } from 'bun'
 import { bootstrapAdmin } from './db/bootstrap'
 import { openDatabase } from './db/schema'
+import { sessionRoutes } from './http/session-routes'
 
 export type Deps = {
   sql: SQL
@@ -19,13 +20,18 @@ export class HttpError extends Error {
   }
 }
 
-type Route = { method: string; pattern: string; handler: (req: Request, url: URL, params: Record<string, string>) => Response | Promise<Response> }
+export type Ctx = { sql: SQL; now: () => number }
+export type Route = {
+  method: string
+  pattern: string
+  handler: (req: Request, url: URL, params: Record<string, string>, ctx: Ctx) => Response | Promise<Response>
+}
 
 const json = (data: unknown, status = 200) => Response.json(data, { status })
 const fail = (code: string, status: number) => json({ error: code }, status)
 
 // Later tasks: add their routes here.
-const routes: Route[] = [{ method: 'GET', pattern: '/auth/api/health', handler: () => json({}) }]
+const routes: Route[] = [{ method: 'GET', pattern: '/auth/api/health', handler: () => json({}) }, ...sessionRoutes]
 
 export function matchRoute(
   list: Route[],
@@ -66,6 +72,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   const log = deps.log ?? console.log
+  const ctx: Ctx = { sql: deps.sql, now: deps.now ?? (() => Math.floor(Date.now() / 1000)) }
 
   return async (req) => {
     let pattern = 'unmatched'
@@ -75,7 +82,7 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       const hit = matchRoute(routes, req.method, url.pathname)
       if (hit) {
         pattern = hit.route.pattern
-        res = await hit.route.handler(req, url, hit.params)
+        res = await hit.route.handler(req, url, hit.params, ctx)
       } else res = fail('nao-encontrado', 404)
     } catch (e) {
       // Unexpected errors: empty body, no details.
