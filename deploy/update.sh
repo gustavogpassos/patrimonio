@@ -18,13 +18,13 @@ fi
 
 mkdir -p "$DEPLOY/backups"
 stamp="$(date +%Y%m%d%H%M%S)"
-for db in authentik wiki patrimonio chamados; do
+for db in auth wiki patrimonio chamados; do
   "${COMPOSE[@]}" exec -T postgres pg_dump -U postgres --dbname="$db" \
     >"$DEPLOY/backups/${db}-${stamp}.sql"
 done
 
 shopt -s nullglob
-for db in authentik wiki patrimonio chamados; do
+for db in auth wiki patrimonio chamados; do
   mapfile -t old < <(find "$DEPLOY/backups" -maxdepth 1 -type f -name "${db}-*.sql" -printf '%T@ %p\n' | sort -nr | tail -n +6 | cut -d' ' -f2-)
   if ((${#old[@]})); then
     rm -f "${old[@]}"

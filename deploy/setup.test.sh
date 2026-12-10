@@ -12,7 +12,13 @@ trap 'rm -rf "$tmpdir_a" ${tmpdir_b:+"$tmpdir_b"} 2>/dev/null' EXIT
 mkdir -p "$tmpdir_a/deploy"
 cp "$SETUP_SRC" "$tmpdir_a/deploy/setup.sh"
 
-out="$(INTRANET_IP=10.0.0.8 AUTHENTIK_ADMIN_PASSWORD=secret bash "$tmpdir_a/deploy/setup.sh" 2>&1)"
+if INTRANET_IP=10.0.0.8 AUTH_ADMIN_PASSWORD=short bash "$tmpdir_a/deploy/setup.sh" >/dev/null 2>&1; then
+  echo "setup: expected refusal of a password under 8 characters" >&2
+  exit 1
+fi
+[[ ! -e "$tmpdir_a/deploy/.env" ]] || { echo "setup: .env written for a short password" >&2; exit 1; }
+
+out="$(INTRANET_IP=10.0.0.8 AUTH_ADMIN_PASSWORD=secret12 bash "$tmpdir_a/deploy/setup.sh" 2>&1)"
 status=$?
 [[ $status -eq 0 ]] || { echo "setup: expected exit 0, got $status" >&2; echo "$out"; exit 1; }
 
@@ -28,6 +34,12 @@ postgres_pw="$(grep '^POSTGRES_PASSWORD=' "$tmpdir_a/deploy/.env" | cut -d= -f2-
 session_secret="$(grep '^SESSION_SECRET=' "$tmpdir_a/deploy/.env" | cut -d= -f2-)"
 [[ -n "$postgres_pw" ]] || { echo "setup: POSTGRES_PASSWORD empty" >&2; exit 1; }
 [[ -n "$session_secret" ]] || { echo "setup: SESSION_SECRET empty" >&2; exit 1; }
+auth_db_pw="$(grep '^AUTH_DB_PASSWORD=' "$tmpdir_a/deploy/.env" | cut -d= -f2-)"
+[[ -n "$auth_db_pw" ]] || { echo "setup: AUTH_DB_PASSWORD empty" >&2; exit 1; }
+if grep -qE 'AUTHENTIK|OIDC' "$tmpdir_a/deploy/.env"; then
+  echo "setup: .env still has AUTHENTIK/OIDC keys" >&2
+  exit 1
+fi
 
 if grep -qF "$postgres_pw" <<<"$out"; then
   echo "setup: stdout leaked POSTGRES_PASSWORD" >&2
@@ -35,7 +47,7 @@ if grep -qF "$postgres_pw" <<<"$out"; then
 fi
 
 saved="$(cat "$tmpdir_a/deploy/.env")"
-err="$(INTRANET_IP=10.0.0.8 AUTHENTIK_ADMIN_PASSWORD=secret bash "$tmpdir_a/deploy/setup.sh" 2>&1 >/dev/null)" || status=$?
+err="$(INTRANET_IP=10.0.0.8 AUTH_ADMIN_PASSWORD=secret12 bash "$tmpdir_a/deploy/setup.sh" 2>&1 >/dev/null)" || status=$?
 status=${status:-0}
 [[ $status -ne 0 ]] || { echo "setup: second run expected non-zero exit" >&2; exit 1; }
 grep -q 'já existe' <<<"$err" || { echo "setup: stderr missing já existe" >&2; echo "$err"; exit 1; }
@@ -56,7 +68,7 @@ chmod 600 "$tmpdir_b/deploy/.env"
 env_checksum="$(cksum "$tmpdir_b/deploy/.env" | awk '{print $1 " " $2}')"
 
 for n in 1 2 3 4 5 6; do
-  f="$tmpdir_b/deploy/backups/authentik-2000010100000${n}.sql"
+  f="$tmpdir_b/deploy/backups/auth-2000010100000${n}.sql"
   printf 'old %s\n' "$n" >"$f"
   touch -d "2000-01-0${n} 00:00:00" "$f"
 done
@@ -105,17 +117,17 @@ new_checksum="$(cksum "$tmpdir_b/deploy/.env" | awk '{print $1 " " $2}')"
   exit 1
 }
 
-count="$(find "$tmpdir_b/deploy/backups" -maxdepth 1 -type f -name 'authentik-*.sql' | wc -l)"
-[[ "$count" -eq 5 ]] || { echo "update: expected 5 authentik backups, got $count" >&2; exit 1; }
+count="$(find "$tmpdir_b/deploy/backups" -maxdepth 1 -type f -name 'auth-*.sql' | wc -l)"
+[[ "$count" -eq 5 ]] || { echo "update: expected 5 auth backups, got $count" >&2; exit 1; }
 
 found_dump=0
 while IFS= read -r f; do
-  if grep -qx 'dump authentik' "$f"; then
+  if grep -qx 'dump auth' "$f"; then
     found_dump=1
     break
   fi
-done < <(find "$tmpdir_b/deploy/backups" -maxdepth 1 -type f -name 'authentik-*.sql')
-[[ $found_dump -eq 1 ]] || { echo "update: no dump authentik line" >&2; exit 1; }
+done < <(find "$tmpdir_b/deploy/backups" -maxdepth 1 -type f -name 'auth-*.sql')
+[[ $found_dump -eq 1 ]] || { echo "update: no dump auth line" >&2; exit 1; }
 
 rm -rf "$fakebin"
 

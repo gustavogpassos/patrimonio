@@ -11,16 +11,12 @@ env_file="${tmpdir}/.env"
 cat >"${env_file}" <<'EOF'
 INTRANET_IP=test
 POSTGRES_PASSWORD=test
-AUTHENTIK_SECRET_KEY=test
-AUTHENTIK_ADMIN_PASSWORD=test
-AUTHENTIK_DB_PASSWORD=test
+AUTH_ADMIN_PASSWORD=test
+AUTH_DB_PASSWORD=test
 WIKI_DB_PASSWORD=test
 PATRIMONIO_DB_PASSWORD=test
 CHAMADOS_DB_PASSWORD=test
 SESSION_SECRET=test
-CHAMADOS_OIDC_SECRET=test
-WIKI_OIDC_SECRET=test
-PATRIMONIO_OIDC_SECRET=test
 EOF
 
 output="$(docker compose -f "${COMPOSE_FILE}" --env-file "${env_file}" config 2>&1)" || {
@@ -187,8 +183,67 @@ if ! echo "${patrimonio_block}" | grep -q 'PGDATABASE: patrimonio'; then
   exit 1
 fi
 
-if ! echo "${patrimonio_block}" | grep -q '/patrimonio/api/auth/login'; then
-  echo "FAIL: patrimonio service missing healthcheck login path"
+if ! echo "${patrimonio_block}" | grep -q '/patrimonio/api/health'; then
+  echo "FAIL: patrimonio service missing healthcheck path /patrimonio/api/health"
+  exit 1
+fi
+
+if echo "${output}" | grep -qi 'authentik'; then
+  echo "FAIL: authentik still present in rendered config"
+  exit 1
+fi
+
+auth_block="$(echo "${output}" | awk '
+  /^  auth:/ { found=1; print; next }
+  found && /^  [a-zA-Z0-9_-]+:/ { exit }
+  found { print }
+')"
+
+if [[ -z "${auth_block}" ]]; then
+  echo "FAIL: missing auth service"
+  exit 1
+fi
+
+if postgres_publishes_port "${auth_block}"; then
+  echo "FAIL: auth service has host port mapping"
+  exit 1
+fi
+
+if ! echo "${auth_block}" | grep -q 'PORT: "8790"'; then
+  echo "FAIL: auth service missing PORT 8790"
+  exit 1
+fi
+
+CONF="${ROOT}/deploy/nginx/intranet.conf"
+
+# Print the body of the location whose header line is exactly "    location $1 {".
+location_block() {
+  awk -v hdr="    location $1 {" '
+    $0 == hdr { found=1 }
+    found { print }
+    found && /^    }/ { exit }
+  ' "${CONF}"
+}
+
+for loc in '/patrimonio/' '/chamados/' '/wiki/'; do
+  blk="$(location_block "${loc}")"
+  [[ -n "${blk}" ]] || { echo "FAIL: nginx missing location ${loc}"; exit 1; }
+  grep -q 'auth_request /_auth;' <<<"${blk}" || { echo "FAIL: ${loc} missing auth_request"; exit 1; }
+  for h in X-User-Id X-User-Login X-User-Name X-User-Groups; do
+    grep -qE "proxy_set_header ${h} \\\$" <<<"${blk}" || { echo "FAIL: ${loc} does not set ${h} from a variable"; exit 1; }
+  done
+done
+
+blk="$(location_block '= /_auth')"
+grep -q 'internal;' <<<"${blk}" || { echo "FAIL: /_auth is not internal"; exit 1; }
+
+for loc in '^~ /auth/api/check' '^~ /auth/api/interno/'; do
+  blk="$(location_block "${loc}")"
+  grep -q 'return 404;' <<<"${blk}" || { echo "FAIL: ${loc} does not return 404"; exit 1; }
+done
+
+if grep -qi 'authentik' "${CONF}"; then
+  echo "FAIL: nginx still references authentik"
   exit 1
 fi
 
