@@ -1,59 +1,51 @@
 #!/usr/bin/env bash
-# Mantém a URL histórica do instalador na raiz do repositório.
-# O app mora em apps/patrimonio. Este script só chega até lá.
+# The standalone patrimônio install ended: the system now runs inside the intranet
+# (deploy/, Docker Compose). This file stays at the historical URL to guide old installs.
+#
+# The old updater (`sudo ./install.sh` of the standalone version) downloads this
+# version and then runs this file with PATRIMONIO_INNER=1 and PATRIMONIO_DIR=<clone>.
+# In that case the clone goes back to the commit it was running, so the service
+# keeps working, and the migration steps are printed. Nothing else is touched.
 set -euo pipefail
 
-REPO_URL="https://github.com/gustavogpassos/patrimonio.git"
-BRANCH="main"
+guide() {
+  cat >&2 <<'MSG'
+O patrimônio agora roda dentro da intranet (Docker Compose), junto com o login,
+os chamados e a wiki. A instalação avulsa não recebe mais atualizações.
 
-log() { printf '==> %s\n' "$*"; }
-die() { printf 'Erro: %s\n' "$*" >&2; exit 1; }
-
-as_root() {
-  if [[ "$(id -u)" -eq 0 ]]; then
-    "$@"
-  elif command -v sudo >/dev/null 2>&1; then
-    sudo "$@"
-  else
-    die "Execute como root ou instale o sudo para preparar o sistema."
-  fi
+Para migrar esta instalação, siga "Migrar uma instalação avulsa do patrimônio"
+em docs/intranet.md:
+https://github.com/gustavogpassos/patrimonio/blob/main/docs/intranet.md
+MSG
 }
 
-ensure_git() {
-  command -v git >/dev/null 2>&1 && return 0
-  log "Instalando git"
-  if command -v apt-get >/dev/null 2>&1; then
-    as_root apt-get update -y
-    as_root apt-get install -y ca-certificates git
-  elif command -v dnf >/dev/null 2>&1; then
-    as_root dnf install -y ca-certificates git
-  elif command -v pacman >/dev/null 2>&1; then
-    as_root pacman -Sy --noconfirm ca-certificates git
-  else
-    die "Não reconheci o gerenciador de pacotes. Instale git e rode de novo."
-  fi
-}
-
+root=""
 if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  if [[ -f "$root/apps/patrimonio/install.sh" ]]; then
-    if [[ -n "${PATRIMONIO_INSTALL_TARGET:-}" ]]; then
-      exec bash "$PATRIMONIO_INSTALL_TARGET"
+fi
+
+if [[ "${PATRIMONIO_INNER:-}" == 1 && -n "$root" && "${PATRIMONIO_DIR:-}" == "$root" ]]; then
+  owner="$(stat -c '%U' "$root")"
+  git_owner() {
+    if [[ "$(id -un)" == "$owner" ]]; then
+      git -c "safe.directory=$root" -C "$root" "$@"
+    else
+      sudo -u "$owner" -H git -c "safe.directory=$root" -C "$root" "$@"
     fi
-    exec bash "$root/apps/patrimonio/install.sh"
+  }
+  # The old updater's `checkout -f -B main origin/main` writes two reflog entries
+  # pointing at the new commit; the first different one is the version it was running.
+  head="$(git_owner rev-parse HEAD)"
+  previous="$(git_owner reflog --format=%H 2>/dev/null | awk -v h="$head" '$0 != h { print; exit }' || true)"
+  if [[ -n "$previous" ]] && git_owner cat-file -e "${previous}:src/server/index.ts" 2>/dev/null; then
+    git_owner checkout -q -f -B main "$previous"
+    printf 'Atualização interrompida. O código voltou para a versão que estava rodando (%s); o serviço e o banco não foram alterados.\n\n' "${previous:0:7}" >&2
+  else
+    printf 'Atualização interrompida. Não achei a versão anterior para restaurar; o banco data/patrimonio.db não foi alterado.\n\n' >&2
   fi
+  guide
+  exit 1
 fi
 
-if [[ "$(id -u)" -eq 0 ]]; then
-  dest="/opt/patrimonio"
-else
-  dest="${HOME}/patrimonio"
-fi
-
-if [[ ! -f "$dest/apps/patrimonio/install.sh" ]]; then
-  ensure_git
-  log "Clonando ${REPO_URL} em ${dest}"
-  git clone --branch "$BRANCH" "$REPO_URL" "$dest"
-fi
-
-exec bash "$dest/apps/patrimonio/install.sh"
+guide
+exit 1

@@ -1,7 +1,7 @@
 import { SQL } from 'bun'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { importSqlite } from './import-sqlite'
 import { migrate } from './migrate'
@@ -135,6 +135,40 @@ if (!databaseUrl) {
         /^patrimonio-\d+\.db$/.test(f),
       )
       expect(backupsAfter.length).toBe(1)
+    })
+
+    test('aplica as migrações pendentes de um sqlite antigo antes de importar', async () => {
+      mkdirSync(dir, { recursive: true })
+      const path = join(dir, `old-${Date.now()}.db`)
+      const migrations = join(import.meta.dir, 'migrations')
+
+      const old = new Database(path, { create: true })
+      old.exec(
+        'CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL)',
+      )
+      for (const [version, file] of [
+        [1, '001_init.sql'],
+        [2, '002_manutencao_regular.sql'],
+      ] as const) {
+        old.exec(readFileSync(join(migrations, file), 'utf8'))
+        old
+          .query(`INSERT INTO schema_migrations VALUES (?, 'old', '2026-01-01 00:00:00')`)
+          .run(version)
+      }
+      old
+        .query(
+          `INSERT INTO setores (id, nome, descricao, ativo, created_at, updated_at)
+           VALUES (5, 'Recepção', NULL, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
+        )
+        .run()
+      old.close()
+
+      const pg = await resetPostgres(databaseUrl)
+      const counts = await importSqlite(path, databaseUrl)
+      expect(counts.sectors).toBe(1)
+
+      const rows = await pg`SELECT name FROM sectors WHERE id = 5`
+      expect((rows as Array<{ name: string }>)[0]?.name).toBe('Recepção')
     })
   })
 }

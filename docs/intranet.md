@@ -16,7 +16,7 @@ Contratos entram depois, no prefixo `/contratos`. Não fazem parte desta entrega
 ## Árvore do repositório
 
 ```
-install.sh                      wrapper da URL histórica; executa apps/patrimonio/install.sh
+install.sh                      URL histórica da instalação avulsa; só orienta a migração
 apps/patrimonio/                sistema de patrimônio (Bun, React, prefixo /patrimonio)
 apps/chamados/                  sistema de chamados (Bun, React, prefixo /chamados)
 apps/wiki/                      wiki (Bun, React, prefixo /wiki)
@@ -93,21 +93,33 @@ Continua o domínio atual: setores, categorias, equipamentos, movimentações e 
 
 Dois modos de banco:
 
-- Sem `DATABASE_URL`: SQLite em `data/patrimonio.db`, que é o que o `install.sh` avulso sobe.
-- Com `DATABASE_URL`: Postgres, database `patrimonio`, que é o modo da intranet.
+- Sem `DATABASE_URL` nem `PGPASSWORD`: SQLite em `data/patrimonio.db`. Hoje só os testes usam esse modo.
+- Com `DATABASE_URL` ou `PGPASSWORD`: Postgres, database `patrimonio`, que é o modo da intranet.
 
 Quem tem o grupo `patrimonio` usa o que o sistema já faz hoje. Não há tabela local de papéis.
 
-Importação, uma vez, do SQLite para o Postgres:
+Importação, uma vez, do SQLite para o Postgres (`bun src/db/import-sqlite.ts <arquivo>`, chamado por `deploy/import-patrimonio.sh`):
 
 1. O schema do Postgres vem das migrações.
-2. O comando lê o `patrimonio.db` indicado.
-3. Recusa se o Postgres já tiver equipamento.
-4. Copia categorias, setores, equipamentos, movimentações e manutenções com os mesmos ids.
-5. As contagens dos dois lados precisam bater.
-6. O SQLite não é apagado.
-7. Antes, uma cópia do arquivo, no mesmo hábito das cinco cópias do `install.sh`.
-8. Instalação sem arquivo sobe vazia, só com as categorias iniciais.
+2. Recusa se o Postgres já tiver equipamento.
+3. Guarda uma cópia do arquivo em `backups/`, ao lado dele.
+4. Aplica no SQLite as migrações que faltarem, para aceitar uma instalação que não foi atualizada.
+5. Copia categorias, setores, equipamentos, movimentações e manutenções com os mesmos ids.
+6. As contagens dos dois lados precisam bater, senão nada é gravado.
+7. O arquivo de origem não é alterado: o script trabalha numa cópia dentro do container.
+
+### Migrar uma instalação avulsa do patrimônio
+
+A instalação avulsa (systemd, porta 8787, SQLite) não recebe mais atualizações. Rodar o `sudo ./install.sh` antigo nela interrompe a atualização e devolve o código à versão que estava rodando, sem tocar no serviço nem no banco. Para levar os dados para a intranet:
+
+1. Na máquina da intranet, num diretório próprio (não no clone da instalação avulsa), clone o repositório, rode `bash deploy/setup.sh` e suba: `docker compose -f deploy/compose.yml --env-file deploy/.env up -d --build`.
+2. Na máquina antiga, pare o serviço para que nenhuma gravação fique de fora: `sudo systemctl stop patrimonio` (instalação sem `sudo`: `systemctl --user stop patrimonio`).
+3. O banco fica em `data/patrimonio.db` dentro da pasta da instalação: `/opt/patrimonio` quando instalado com `sudo`, `~/patrimonio` sem. Se a intranet roda em outra máquina, copie o arquivo e, se existir, o `patrimonio.db-wal` ao lado dele.
+4. Na máquina da intranet, na raiz do clone: `bash deploy/import-patrimonio.sh /caminho/do/patrimonio.db`. O comando mostra quantos registros entraram de cada tabela.
+5. Confira em `http://IP/patrimonio/` com um usuário do setor TI.
+6. Na máquina antiga, desligue o serviço de vez: `sudo systemctl disable patrimonio`. O arquivo antigo fica como cópia.
+
+Se o passo 4 responder "O Postgres já tem equipamento.", a intranet já recebeu dados e a importação não sobrescreve nada.
 
 ## Chamados
 
@@ -137,7 +149,7 @@ CREATE DATABASE auth OWNER auth;
 
 Ordem de subida: Postgres, auth, patrimônio, wiki e chamados, nginx. Cada serviço tem healthcheck na rota `/api/health` do seu prefixo.
 
-Quando o repositório for renomeado, atualizar `REPO_URL` nos dois `install.sh` e a URL do `curl` no README de `apps/patrimonio`.
+Quando o repositório for renomeado, atualizar a URL do `docs/intranet.md` na mensagem do `install.sh` da raiz.
 
 ## Fora desta entrega
 

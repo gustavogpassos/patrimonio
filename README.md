@@ -10,4 +10,4 @@ bun install
 bun run dev
 ```
 
-A instalação avulsa continua por `./install.sh` na raiz deste repositório.
+A instalação é pela intranet (`deploy/`). Quem tem o patrimônio avulso instalado migra seguindo "Migrar uma instalação avulsa do patrimônio" em [`docs/intranet.md`](docs/intranet.md).

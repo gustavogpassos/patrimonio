@@ -8,6 +8,7 @@ import {
   unlinkSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { migrate } from './migrate'
 import { openPostgres } from './postgres'
 
 const IDENTITY_TABLES = [
@@ -75,19 +76,6 @@ export async function importSqlite(
     throw new Error('O SQLite não existe.')
   }
 
-  const writer = new Database(sqlitePath)
-  try {
-    writer.exec('PRAGMA wal_checkpoint(TRUNCATE)')
-    const equipmentTable = writer
-      .query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'equipment'`)
-      .get()
-    if (!equipmentTable) {
-      throw new Error('O SQLite não está no esquema em inglês.')
-    }
-  } finally {
-    writer.close()
-  }
-
   const pg = await openPostgres(databaseUrl)
   const existing = await pg`SELECT count(*)::int AS c FROM equipment`
   const equipmentExisting = (Array.isArray(existing) ? existing[0] : existing) as {
@@ -97,11 +85,20 @@ export async function importSqlite(
     throw new Error('O Postgres já tem equipamento.')
   }
 
-  const backupDir = join(dirname(sqlitePath), 'backups')
-  mkdirSync(backupDir, { recursive: true })
-  const backupName = `patrimonio-${backupTimestamp(new Date())}.db`
-  copyFileSync(sqlitePath, join(backupDir, backupName))
-  pruneBackups(backupDir)
+  const writer = new Database(sqlitePath)
+  try {
+    writer.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    const backupDir = join(dirname(sqlitePath), 'backups')
+    mkdirSync(backupDir, { recursive: true })
+    const backupName = `patrimonio-${backupTimestamp(new Date())}.db`
+    copyFileSync(sqlitePath, join(backupDir, backupName))
+    pruneBackups(backupDir)
+    // An install that was not updated lately still has the Portuguese schema.
+    migrate(writer)
+    writer.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  } finally {
+    writer.close()
+  }
 
   const sqlite = new Database(sqlitePath, { readonly: true })
 
@@ -216,5 +213,24 @@ export async function importSqlite(
     return counts
   } finally {
     sqlite.close()
+  }
+}
+
+// bun src/db/import-sqlite.ts <patrimonio.db>. deploy/import-patrimonio.sh calls it inside the container.
+if (import.meta.main) {
+  const path = process.argv[2]
+  if (!path) {
+    console.error('Uso: bun src/db/import-sqlite.ts <patrimonio.db>')
+    process.exit(1)
+  }
+  try {
+    const counts = await importSqlite(path, process.env.DATABASE_URL ?? '')
+    console.log(
+      `Importado: ${counts.categories} categorias, ${counts.sectors} setores, ${counts.equipment} equipamentos, ${counts.movements} movimentações, ${counts.maintenance} manutenções.`,
+    )
+    process.exit(0)
+  } catch (error) {
+    console.error(`Importação falhou: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
   }
 }
