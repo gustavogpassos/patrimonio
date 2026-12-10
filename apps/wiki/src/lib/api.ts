@@ -3,6 +3,8 @@ import type { ResolveResult } from '../screens/coverRedirect'
 
 export type Space = { id: string; key: string; name: string; color: string; description: string; canEdit: boolean }
 export type AdminSpace = Omit<Space, 'canEdit'> & { readGroup: string; editGroup: string }
+export type DirUser = { id: string; login: string; name: string }
+export type SpaceMember = { userId: string; login: string; name: string; canEdit: boolean }
 export type TreeNode = { id: string; parentId: string | null; kind: 'page' | 'folder'; title: string; slug: string; pageType: string | null }
 export type PageData = {
   id: string
@@ -98,5 +100,11 @@ export const api = {
     request<AdminSpace>('/admin/spaces', jsonInit('POST', data)),
   updateSpace: (id: string, data: { name?: string; color: string; description: string }) =>
     request<AdminSpace>(`/admin/spaces/${id}`, jsonInit('PATCH', data)),
+  adminUsers: () => request<DirUser[]>('/admin/users'),
+  members: (id: string) => request<SpaceMember[]>(`/admin/spaces/${id}/members`),
+  setMember: (id: string, userId: string, canEdit: boolean) =>
+    request<void>(`/admin/spaces/${id}/members/${encodeURIComponent(userId)}`, jsonInit('PUT', { canEdit })),
+  removeMember: (id: string, userId: string) =>
+    request<void>(`/admin/spaces/${id}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
   deleteFile: (id: string, fileId: string) => request<void>(`/pages/${id}/files/${fileId}`, { method: 'DELETE' }),
 }

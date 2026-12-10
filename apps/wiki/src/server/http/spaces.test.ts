@@ -151,3 +151,112 @@ db.test('PATCH: id desconhecido ou nao-uuid: 404', async () => {
     expect(await res.json()).toEqual({ error: 'nao-encontrado' })
   }
 })
+
+// --- members ---
+const DIR = [
+  { id: 'u9', login: 'ana', name: 'Ana', active: true },
+  { id: 'u8', login: 'bia', name: 'Bia', active: false },
+]
+const dirFetch = (async () => Response.json(DIR)) as unknown as typeof fetch
+const mHandler = (f: typeof fetch = dirFetch) => makeHandler(db.sql(), f)
+const mcall = (method: string, path: string, groups = ROOT, body?: unknown, f?: typeof fetch) =>
+  call(mHandler(f), method, path, { headers: headersFor(groups, 'root'), body })
+async function space(key: string) {
+  await db.sql()`DELETE FROM kb_spaces WHERE key = ${key}`
+  return (await (await post({ ...valid, key })).json()).id as string
+}
+const spacesOf = async (id: string) =>
+  (await (await call(mHandler(), 'GET', '/wiki/api/spaces', { headers: headersFor(['wiki', 'wiki-almoxarifado'], id) })).json()) as {
+    key: string
+    canEdit: boolean
+  }[]
+
+db.test('a member reads the space without the setor group', async () => {
+  await reset()
+  const id = await space('financeiro')
+  expect((await mcall('PUT', `/wiki/api/admin/spaces/${id}/members/u9`, ROOT, { canEdit: false })).status).toBe(204)
+  const fin = (await spacesOf('u9')).find((s) => s.key === 'financeiro')
+  expect(fin?.canEdit).toBe(false)
+})
+
+db.test('edit membership allows editing', async () => {
+  await reset()
+  const id = await space('financeiro')
+  await mcall('PUT', `/wiki/api/admin/spaces/${id}/members/u9`, ROOT, { canEdit: true })
+  expect((await spacesOf('u9')).find((s) => s.key === 'financeiro')?.canEdit).toBe(true)
+  await mcall('PUT', `/wiki/api/admin/spaces/${id}/members/u9`, ROOT, { canEdit: false })
+  expect((await spacesOf('u9')).find((s) => s.key === 'financeiro')?.canEdit).toBe(false)
+})
+
+db.test('removing a member revokes access', async () => {
+  await reset()
+  const id = await space('financeiro')
+  await mcall('PUT', `/wiki/api/admin/spaces/${id}/members/u9`, ROOT, { canEdit: false })
+  expect((await mcall('DELETE', `/wiki/api/admin/spaces/${id}/members/u9`)).status).toBe(204)
+  expect((await spacesOf('u9')).map((s) => s.key)).toEqual(['home'])
+})
+
+db.test('home refuses members', async () => {
+  const [home] = await db.sql()`SELECT id FROM kb_spaces WHERE key = 'home'`
+  const res = await mcall('PUT', `/wiki/api/admin/spaces/${home.id}/members/u9`, ROOT, { canEdit: false })
+  expect(res.status).toBe(400)
+  expect(await res.json()).toEqual({ error: 'home-sem-membros' })
+})
+
+db.test('non-root cannot manage members (404, like other admin routes)', async () => {
+  await reset()
+  const id = await space('financeiro')
+  for (const [m, p] of [
+    ['GET', `/wiki/api/admin/spaces/${id}/members`],
+    ['PUT', `/wiki/api/admin/spaces/${id}/members/u9`],
+    ['DELETE', `/wiki/api/admin/spaces/${id}/members/u9`],
+    ['GET', '/wiki/api/admin/users'],
+  ] as const) {
+    expect((await mcall(m, p, ['wiki', 'wiki-financeiro-editar'], { canEdit: true })).status).toBe(404)
+  }
+})
+
+db.test('members list resolves names from the directory; removed users are labeled', async () => {
+  await reset()
+  const id = await space('financeiro')
+  await db.sql()`INSERT INTO kb_space_members (space_id, user_id, can_edit) VALUES (${id}, 'u9', true), (${id}, 'gone', false)`
+  const res = await mcall('GET', `/wiki/api/admin/spaces/${id}/members`)
+  expect(await res.json()).toEqual([
+    { userId: 'gone', login: '', name: '(usuário removido)', canEdit: false },
+    { userId: 'u9', login: 'ana', name: 'Ana', canEdit: true },
+  ])
+})
+
+db.test('PUT validates user and body; users route lists active only', async () => {
+  await reset()
+  const id = await space('financeiro')
+  for (const u of ['u8', 'unknown']) {
+    const res = await mcall('PUT', `/wiki/api/admin/spaces/${id}/members/${u}`, ROOT, { canEdit: false })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'usuario-invalido' })
+  }
+  for (const canEdit of ['true', 1, undefined]) {
+    expect((await mcall('PUT', `/wiki/api/admin/spaces/${id}/members/u9`, ROOT, { canEdit })).status).toBe(400)
+  }
+  expect(await (await mcall('GET', '/wiki/api/admin/users')).json()).toEqual([{ id: 'u9', login: 'ana', name: 'Ana' }])
+})
+
+db.test('directory failure answers 502 diretorio-indisponivel', async () => {
+  await reset()
+  const id = await space('financeiro')
+  const bad = (async () => new Response('x', { status: 500 })) as unknown as typeof fetch
+  const down = (async () => {
+    throw new Error('ECONNREFUSED')
+  }) as unknown as typeof fetch
+  for (const f of [bad, down]) {
+    for (const [m, p] of [
+      ['GET', `/wiki/api/admin/spaces/${id}/members`],
+      ['PUT', `/wiki/api/admin/spaces/${id}/members/u9`],
+      ['GET', '/wiki/api/admin/users'],
+    ] as const) {
+      const res = await mcall(m, p, ROOT, { canEdit: false }, f)
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({ error: 'diretorio-indisponivel' })
+    }
+  }
+})

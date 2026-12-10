@@ -4,7 +4,13 @@ import { createHandler } from '../index'
 export const NOW = 1_000_000
 export const ORIGIN = 'http://localhost'
 
-export function makeHandler(sql: SQL = {} as SQL, fetchFn?: typeof fetch) {
+// Stub sql with no memberships; other queries go to `inner` (default: throw, "must not be touched").
+export function noMembersSql(inner: (...a: unknown[]) => unknown = () => { throw new Error('sql touched') }): SQL {
+  return ((strings: TemplateStringsArray, ...a: unknown[]) =>
+    strings.join('?').includes('kb_space_members') ? Promise.resolve([]) : inner(strings, ...a)) as unknown as SQL
+}
+
+export function makeHandler(sql: SQL = noMembersSql(), fetchFn?: typeof fetch) {
   return createHandler({ sql, fetch: fetchFn, now: () => NOW, log: () => {} })
 }
 

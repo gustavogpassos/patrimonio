@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toRoute } from '../base-path'
 import { useToast } from '../components/Toast'
-import { api, ApiError, type AdminSpace } from '../lib/api'
+import { api, ApiError, type AdminSpace, type DirUser, type SpaceMember } from '../lib/api'
 import { SPACE_COLORS, spaceBg } from '../lib/format'
 import { MISSING_TEXT } from './coverRedirect'
-import { groupsForKey, validateNewKey } from './spacesLogic'
+import { availableUsers, groupsForKey, validateNewKey } from './spacesLogic'
 
 const input = 'w-full rounded border border-stone-300 px-2 py-1'
 const COLOR_NAMES: Record<string, string> = {
@@ -89,6 +89,69 @@ function CreateForm({ onCreated }: { onCreated: () => void }) {
   )
 }
 
+function Members({ spaceId }: { spaceId: string }) {
+  const toast = useToast()
+  const [members, setMembers] = useState<SpaceMember[] | null>(null)
+  const [users, setUsers] = useState<DirUser[]>([])
+  const [pick, setPick] = useState('')
+
+  const load = useCallback(
+    () =>
+      Promise.all([api.members(spaceId), api.adminUsers()])
+        .then(([m, u]) => {
+          setMembers(m)
+          setUsers(u)
+        })
+        .catch(toast.showError),
+    [spaceId, toast.showError],
+  )
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const run = (p: Promise<unknown>) => p.then(load).catch(toast.showError)
+  if (!members) return null
+  const options = availableUsers(users, members)
+
+  return (
+    <div className="mt-4 max-w-xl space-y-2 border-t border-stone-200 pt-3">
+      <h3 className="text-sm font-semibold">Membros</h3>
+      <ul className="space-y-1">
+        {members.map((m) => (
+          <li key={m.userId} className="flex items-center gap-3 text-sm">
+            <span className="flex-1">{m.name}{m.login && <span className="text-stone-500"> ({m.login})</span>}</span>
+            <label className="flex items-center gap-1">
+              <input type="checkbox" checked={m.canEdit} onChange={(e) => void run(api.setMember(spaceId, m.userId, e.target.checked))} />
+              Pode editar
+            </label>
+            <button type="button" className={btn} onClick={() => void run(api.removeMember(spaceId, m.userId))}>Remover</button>
+          </li>
+        ))}
+        {members.length === 0 && <li className="text-sm text-stone-600">Nenhum membro.</li>}
+      </ul>
+      <div className="flex gap-2">
+        <select className={input} aria-label="Pessoa" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">Escolha uma pessoa</option>
+          {options.map((u) => (
+            <option key={u.id} value={u.id}>{u.name} ({u.login})</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className={btn}
+          disabled={!pick}
+          onClick={() => {
+            void run(api.setMember(spaceId, pick, false))
+            setPick('')
+          }}
+        >
+          Adicionar
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function Row({ space, focused, onSaved }: { space: AdminSpace; focused: boolean; onSaved: () => void }) {
   const toast = useToast()
   const ref = useRef<HTMLLIElement>(null)
@@ -130,6 +193,7 @@ function Row({ space, focused, onSaved }: { space: AdminSpace; focused: boolean;
         <Groups readGroup={space.readGroup} editGroup={space.editGroup} />
         <button type="submit" className={btn}>Salvar</button>
       </form>
+      {!home && <Members spaceId={space.id} />}
     </li>
   )
 }

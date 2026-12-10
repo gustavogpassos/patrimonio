@@ -49,6 +49,16 @@ const adminOnly =
   (c: Ctx) =>
     isRoot(c.actor.groups) ? fn(c) : notFound()
 
+// Space named by `:id` for the members routes: 404 if unknown, 400 for Home (it takes no members).
+async function memberSpace(c: Ctx): Promise<{ id: string } | Response> {
+  const id = c.params.id!
+  if (!UUID.test(id)) return notFound()
+  const [row] = (await c.sql`SELECT id, key FROM kb_spaces WHERE id = ${id}`) as { id: string; key: string }[]
+  if (!row) return notFound()
+  if (row.key === 'home') throw badRequest('home-sem-membros')
+  return row
+}
+
 export const spacesRoutes: Route[] = [
   {
     method: 'GET',
@@ -102,6 +112,57 @@ export const spacesRoutes: Route[] = [
         WHERE id = ${id}
         RETURNING id, key, name, color, description`) as Space[]
       return json(adminView(row!))
+    }),
+  },
+  {
+    method: 'GET',
+    pattern: '/wiki/api/admin/users',
+    handler: adminOnly(async (c) => json((await c.directory()).filter((u) => u.active).map(({ id, login, name }) => ({ id, login, name })))),
+  },
+  {
+    method: 'GET',
+    pattern: '/wiki/api/admin/spaces/:id/members',
+    handler: adminOnly(async (c) => {
+      const space = await memberSpace(c)
+      if (space instanceof Response) return space
+      const rows = (await c.sql`SELECT user_id, can_edit FROM kb_space_members WHERE space_id = ${space.id}`) as {
+        user_id: string
+        can_edit: boolean
+      }[]
+      const dir = new Map((await c.directory()).map((u) => [u.id, u]))
+      const list = rows.map((r) => ({
+        userId: r.user_id,
+        login: dir.get(r.user_id)?.login ?? '',
+        name: dir.get(r.user_id)?.name ?? '(usuário removido)',
+        canEdit: r.can_edit,
+      }))
+      return json(list.sort((a, b) => collator.compare(a.name, b.name)))
+    }),
+  },
+  {
+    method: 'PUT',
+    pattern: '/wiki/api/admin/spaces/:id/members/:userId',
+    handler: adminOnly(async (c) => {
+      const space = await memberSpace(c)
+      if (space instanceof Response) return space
+      const body = await readJsonObject(c.req, 'chave-invalida')
+      if (typeof body.canEdit !== 'boolean') throw badRequest('chave-invalida')
+      const userId = c.params.userId!
+      if (!(await c.directory()).some((u) => u.id === userId && u.active)) throw badRequest('usuario-invalido')
+      await c.sql`
+        INSERT INTO kb_space_members (space_id, user_id, can_edit) VALUES (${space.id}, ${userId}, ${body.canEdit})
+        ON CONFLICT (space_id, user_id) DO UPDATE SET can_edit = EXCLUDED.can_edit`
+      return new Response(null, { status: 204 })
+    }),
+  },
+  {
+    method: 'DELETE',
+    pattern: '/wiki/api/admin/spaces/:id/members/:userId',
+    handler: adminOnly(async (c) => {
+      const space = await memberSpace(c)
+      if (space instanceof Response) return space
+      await c.sql`DELETE FROM kb_space_members WHERE space_id = ${space.id} AND user_id = ${c.params.userId!}`
+      return new Response(null, { status: 204 })
     }),
   },
 ]

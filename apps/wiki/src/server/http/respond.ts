@@ -13,6 +13,9 @@ export type ErrorCode =
   | 'pasta-com-conteudo'
   | 'pasta-nao-move'
   | 'corpo-grande'
+  | 'home-sem-membros'
+  | 'usuario-invalido'
+  | 'diretorio-indisponivel'
 
 // Throw from any handler; the router turns it into `{ error: code }` with this status.
 export class HttpError extends Error {

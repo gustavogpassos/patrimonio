@@ -61,6 +61,13 @@ CREATE TABLE IF NOT EXISTS kb_files (
 );
 CREATE INDEX IF NOT EXISTS kb_files_node_id ON kb_files (node_id);
 
+CREATE TABLE IF NOT EXISTS kb_space_members (
+  space_id uuid NOT NULL REFERENCES kb_spaces (id) ON DELETE CASCADE,
+  user_id text NOT NULL,
+  can_edit boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (space_id, user_id)
+);
+
 INSERT INTO kb_spaces (key, name, color, description)
 VALUES ('home', 'Home', '#1d4ed8', '') ON CONFLICT (key) DO NOTHING;
 `

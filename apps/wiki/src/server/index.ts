@@ -9,10 +9,12 @@ import { nodesRoutes } from './http/nodes'
 import { readRoutes } from './http/read'
 import { spacesRoutes } from './http/spaces'
 import { actorFromHeaders } from './actor'
+import { fetchDirectory } from './directory'
+import { memberGroups } from './members'
 
 export type Deps = {
   sql: SQL
-  authUrl?: string // auth service; used by the directory lookup (Task 10)
+  authUrl?: string // auth service; used by the directory lookup
   fetch?: typeof fetch
   now?: () => number // unix seconds
   log?: (line: string) => void
@@ -88,7 +90,12 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
     const actor = actorFromHeaders(req.headers)
     if (!actor) return fail('nao-autenticado', 401)
     if (!actor.groups.includes('wiki')) return fail('proibido', 403)
-    return hit.route.handler({ sql: deps.sql, actor, req, url, params: hit.params })
+    const merged = { ...actor, groups: [...new Set([...actor.groups, ...(await memberGroups(deps.sql, actor.id))])] }
+    const directory = () =>
+      fetchDirectory(deps.authUrl ?? 'http://auth:8790', deps.fetch).catch(() => {
+        throw new HttpError('diretorio-indisponivel', 502)
+      })
+    return hit.route.handler({ sql: deps.sql, actor: merged, req, url, params: hit.params, directory })
   }
 
   return async (req) => {

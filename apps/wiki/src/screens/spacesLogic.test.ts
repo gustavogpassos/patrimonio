@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { INVALID_KEY_TEXT, groupsForKey, validateNewKey } from './spacesLogic'
+import { INVALID_KEY_TEXT, availableUsers, groupsForKey, validateNewKey } from './spacesLogic'
 
 describe('groupsForKey', () => {
   test('derives read and edit groups', () => {
@@ -16,5 +16,13 @@ describe('validateNewKey', () => {
       expect(validateNewKey(k)).toBe(INVALID_KEY_TEXT)
     }
     expect(INVALID_KEY_TEXT).toBe('Chave inválida.')
+  })
+})
+
+describe('availableUsers', () => {
+  test('drops users that are already members', () => {
+    const users = [{ id: 'a' }, { id: 'b' }]
+    expect(availableUsers(users, [{ userId: 'a' }])).toEqual([{ id: 'b' }])
+    expect(availableUsers(users, [])).toEqual(users)
   })
 })

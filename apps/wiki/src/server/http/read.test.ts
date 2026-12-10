@@ -1,6 +1,6 @@
 import { expect, spyOn } from 'bun:test'
 import { useTestDatabase } from '../db/test-db'
-import { headersFor, makeHandler, ORIGIN } from './test-helpers'
+import { headersFor, makeHandler, noMembersSql, ORIGIN } from './test-helpers'
 
 const db = useTestDatabase()
 const ROOT = ['wiki', 'wiki-geral-editar']
@@ -88,7 +88,7 @@ db.test('resolve: double encoded or encoded separators never reach the DB', asyn
   const res2 = await get('/wiki/api/resolve?path=financeiro%255cfechamento', ROOT)
   expect(await res2.json()).toEqual(MISSING_HOME)
   // handler with an unusable sql would throw if touched
-  const h = makeHandler({} as any)
+  const h = makeHandler(noMembersSql())
   const res3 = await h(new Request(ORIGIN + '/wiki/api/resolve?path=a%252fb', { headers: headersFor(ROOT) }))
   expect(await res3.json()).toEqual(MISSING_HOME)
 })
@@ -144,7 +144,7 @@ db.test('search: postgres error -> empty results, nothing logged with q', async 
   const lines: string[] = []
   const { createHandler } = await import('../index')
   const failing = (() => { throw new Error('boom') }) as any
-  const h = createHandler({ sql: failing as any, now: () => 1_000_000, log: (l) => lines.push(l) })
+  const h = createHandler({ sql: noMembersSql(failing), now: () => 1_000_000, log: (l) => lines.push(l) })
   const errors = spyOn(console, 'error').mockImplementation(() => {})
   try {
     const res = await h(new Request(ORIGIN + '/wiki/api/search?q=segredo', { headers: headersFor(ROOT) }))

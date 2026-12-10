@@ -1,5 +1,6 @@
 import type { SQL } from 'bun'
 import type { Actor } from '../actor'
+import type { DirectoryUser } from '../directory'
 
 export type Ctx = {
   sql: SQL
@@ -7,6 +8,7 @@ export type Ctx = {
   req: Request
   url: URL
   params: Record<string, string>
+  directory: () => Promise<DirectoryUser[]> // throws HttpError 502 when auth is unreachable
 }
 
 type Result = Response | Promise<Response>
