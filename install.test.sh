@@ -58,11 +58,35 @@ cat >"$B/docker" <<'STUB'
 #!/usr/bin/env bash
 exit 1
 STUB
+# curl: `-o <file>` downloads the apt key; otherwise it serves a get.docker.com stand-in.
 cat >"$B/curl" <<STUB
 #!/usr/bin/env bash
 printf 'curl %s\n' "\$*" >>"$TMP/calls"
+args=("\$@")
+for i in "\${!args[@]}"; do
+  if [[ "\${args[\$i]}" == -o ]]; then printf 'KEY' >"\${args[\$((i + 1))]}"; exit 0; fi
+done
 printf 'cp "%s" "%s"\n' "$TMP/docker-ok" "$B/docker"
 STUB
+cat >"$B/apt-get" <<STUB
+#!/usr/bin/env bash
+printf 'apt-get %s\n' "\$*" >>"$TMP/calls"
+if [[ "\$*" == *docker-compose-plugin* ]]; then cp "$TMP/docker-ok" "$B/docker"; fi
+STUB
+cat >"$B/dpkg" <<'STUB'
+#!/usr/bin/env bash
+echo amd64
+STUB
+# /etc/os-release of Linux Mint 22 (Ubuntu 24.04 base).
+cat >"$TMP/os-release-mint" <<'OS'
+NAME="Linux Mint"
+VERSION="22.1 (Xia)"
+ID=linuxmint
+ID_LIKE="ubuntu debian"
+VERSION_CODENAME=xia
+UBUNTU_CODENAME=noble
+OS
+mkdir -p "$TMP/apt/sources.list.d"
 cat >"$B/systemctl" <<'STUB'
 #!/usr/bin/env bash
 exit 0
@@ -106,11 +130,17 @@ grep -q 'Docker' <<<"$out" || fail "refusal: docker message missing: $out"
 [[ ! -e "$TMP/calls" ]] || fail "refusal: something ran: $(cat "$TMP/calls")"
 [[ ! -e "$TMP/new" ]] || fail "refusal: install dir created"
 
-# Docker missing, answer yes, fresh machine (curl | bash): install docker, clone, setup, up.
+# Docker missing, answer yes, fresh Linux Mint (curl | bash): Docker's Ubuntu repository for the
+# base release, then clone, setup, up. get.docker.com would pick Debian's and break apt.
 printf 's\n10.1.2.3\n' >"$TMP/tty"
-PATH="$B:$PATH" INTRANET_TTY="$TMP/tty" INTRANET_DIR="$TMP/new" bash -s <"$ROOT/install.sh" >/dev/null 2>&1 \
+mint_env=(PATH="$B:$PATH" INTRANET_TTY="$TMP/tty" INTRANET_OS_RELEASE="$TMP/os-release-mint" INTRANET_APT_DIR="$TMP/apt")
+env "${mint_env[@]}" INTRANET_DIR="$TMP/new" bash -s <"$ROOT/install.sh" >/dev/null 2>&1 \
   || fail "fresh install exited non-zero: $(cat "$TMP/calls")"
-grep -q '^curl .*get.docker.com' "$TMP/calls" || fail "docker not installed: $(cat "$TMP/calls")"
+grep -qx "deb \[arch=amd64 signed-by=$TMP/apt/keyrings/docker.asc\] https://download.docker.com/linux/ubuntu noble stable" \
+  "$TMP/apt/sources.list.d/docker.list" || fail "wrong docker repo: $(cat "$TMP/apt/sources.list.d/docker.list" 2>&1)"
+grep -q '^curl .*download.docker.com/linux/ubuntu/gpg' "$TMP/calls" || fail "ubuntu key not fetched: $(cat "$TMP/calls")"
+grep -q '^apt-get install -y docker-ce .*docker-compose-plugin' "$TMP/calls" || fail "docker not installed: $(cat "$TMP/calls")"
+grep -q 'get.docker.com' "$TMP/calls" && fail "used get.docker.com on an apt system"
 grep -q "^git clone .* $TMP/new\$" "$TMP/calls" || fail "repo not cloned: $(cat "$TMP/calls")"
 grep -q '^setup 10.1.2.3$' "$TMP/calls" || fail "setup did not read the terminal: $(cat "$TMP/calls")"
 grep -q "^docker compose -f $TMP/new/deploy/compose.yml --env-file $TMP/new/deploy/.env up -d --build --wait" "$TMP/calls" \
@@ -123,5 +153,13 @@ cp "$ROOT/install.sh" "$TMP/new/install.sh"
 PATH="$B:$PATH" INTRANET_TTY=/dev/null bash "$TMP/new/install.sh" >/dev/null 2>&1 || fail "update run exited non-zero"
 grep -q '^update$' "$TMP/calls" || fail "update not run: $(cat "$TMP/calls")"
 grep -qE '^(curl|git clone|setup)' "$TMP/calls" && fail "update run reinstalled: $(cat "$TMP/calls")"
+
+# Without /etc/os-release (or apt), Docker comes from get.docker.com.
+printf '#!/usr/bin/env bash\nexit 1\n' >"$B/docker"
+: >"$TMP/calls"
+printf 's\n10.1.2.3\n' >"$TMP/tty"
+PATH="$B:$PATH" INTRANET_TTY="$TMP/tty" INTRANET_OS_RELEASE="$TMP/none" INTRANET_DIR="$TMP/new2" bash -s <"$ROOT/install.sh" >/dev/null 2>&1 \
+  || fail "get.docker.com install exited non-zero: $(cat "$TMP/calls")"
+grep -q '^curl .*get.docker.com' "$TMP/calls" || fail "get.docker.com not used: $(cat "$TMP/calls")"
 
 printf 'OK install.test.sh\n'
