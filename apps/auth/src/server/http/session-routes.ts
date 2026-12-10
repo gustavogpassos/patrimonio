@@ -1,7 +1,7 @@
 import type { SQL } from 'bun'
 import { appsFor } from '../groups'
 import type { Route } from '../index'
-import { attemptLogin, safeNext } from '../login'
+import { attemptLogin, MAX_PASSWORD, safeNext } from '../login'
 import {
   createSession,
   deleteSession,
@@ -74,9 +74,11 @@ export const sessionRoutes: Route[] = [
       if (!s) return fail('nao-autenticado', 401)
       const b = await body(req)
       if (!b || typeof b.atual !== 'string' || typeof b.nova !== 'string') return fail('requisicao-invalida', 400)
+      if (b.atual.length > MAX_PASSWORD) return fail('senha-atual-incorreta', 400)
       const [u] = await sql`SELECT password_hash FROM users WHERE id = ${s.user.id}`
       if (!(await Bun.password.verify(b.atual, u.password_hash))) return fail('senha-atual-incorreta', 400)
       if (b.nova.length < 8) return fail('senha-curta', 400)
+      if (b.nova.length > MAX_PASSWORD) return fail('senha-longa', 400)
       if (b.nova === b.atual) return fail('senha-igual', 400)
       await sql`UPDATE users SET password_hash = ${await Bun.password.hash(b.nova)}, must_change_password = false,
         updated_at = now() WHERE id = ${s.user.id}`

@@ -26,7 +26,6 @@ export default function TrocarSenha() {
 
   return (
     <>
-      <intranet-barra />
       <main className="mx-auto mt-16 max-w-sm px-4">
         <h1 className="mb-6 text-2xl font-semibold">Trocar senha</h1>
         <form onSubmit={submit} className="space-y-4">
@@ -43,6 +42,10 @@ export default function TrocarSenha() {
           <button className={`${btnPrimary} w-full`} disabled={busy}>
             Trocar senha
           </button>
+        </form>
+        {/* Gate page: no top bar (its /eu call is 401 for a must-change session); a way out only. */}
+        <form method="post" action="/auth/api/sair" className="mt-4 text-center">
+          <button className="text-sm text-stone-600 underline">Sair</button>
         </form>
       </main>
     </>

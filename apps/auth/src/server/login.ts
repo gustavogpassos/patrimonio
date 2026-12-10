@@ -2,6 +2,7 @@ import type { SQL } from 'bun'
 
 export const LOCK_AFTER = 5
 export const LOCK_SECONDS = 900
+export const MAX_PASSWORD = 256 // longer is never hashed or verified
 
 export const normalizeLogin = (raw: string): string => raw.trim().toLowerCase()
 
@@ -27,7 +28,7 @@ export async function attemptLogin(
     FROM users WHERE login = ${normalizeLogin(login)}`
   if (!u || !u.active) {
     // Same work as a real check so timing does not reveal which logins exist.
-    await Bun.password.verify(password, await (dummyHash ??= Bun.password.hash('dummy-password')))
+    await Bun.password.verify(password.slice(0, MAX_PASSWORD), await (dummyHash ??= Bun.password.hash('dummy-password')))
     return { ok: false, error: 'credenciais-invalidas' }
   }
   // Claim an attempt atomically before the slow verify, so parallel guesses cannot all
@@ -37,7 +38,7 @@ export async function attemptLogin(
     WHERE id = ${u.id} AND failed_logins < ${LOCK_AFTER} AND (locked_until IS NULL OR locked_until <= to_timestamp(${now}))
     RETURNING failed_logins AS n`
   if (!claim) return { ok: false, error: 'bloqueado' }
-  const good = await Bun.password.verify(password, u.password_hash)
+  const good = password.length <= MAX_PASSWORD && (await Bun.password.verify(password, u.password_hash))
   if (!good) {
     if (claim.n >= LOCK_AFTER)
       await sql`UPDATE users SET failed_logins = 0, locked_until = to_timestamp(${now + LOCK_SECONDS}) WHERE id = ${u.id}`

@@ -65,6 +65,8 @@ Contas vivem no serviço auth, no database `auth`. Não há servidor de e-mail e
 
 Em `http://IP/auth/admin` (quem tem `is_admin`) o administrador cria, desativa e reativa usuários, define setor e papel (`leitor` ou `editor`), redefine senhas e encerra sessões. O primeiro administrador, login `admin`, nasce quando o serviço sobe com a tabela `users` vazia, com a senha de `AUTH_ADMIN_PASSWORD`.
 
+`AUTH_ADMIN_PASSWORD` só é usada nesse primeiro boot (quando não há usuários) e pode ser removida do `.env` depois.
+
 ### Regras por setor
 
 Cada pessoa tem um setor e um papel. Dessa dupla saem os grupos, e dos grupos saem as aplicações que aparecem na tela inicial e no seletor da barra de topo. A regra mora num lugar só: [`apps/auth/src/server/groups.ts`](../apps/auth/src/server/groups.ts). Em resumo: todo setor lê a wiki Home, o próprio espaço e abre chamados; editor edita o espaço do setor; TI lê todos os espaços, abre o Patrimônio e atende chamados. Mudar setor ou papel vale na próxima requisição.
@@ -123,6 +125,13 @@ Fora desta entrega: e-mail, cliente externo, SLA e base de conhecimento. A base 
 Um Docker Compose na máquina da intranet. Imagens com tag fixa no repositório, nunca `latest`.
 
 `deploy/setup.sh` pergunta o IP da rede e a senha do administrador do auth (`AUTH_ADMIN_PASSWORD`, mínimo de 8 caracteres). A senha de cada database e o `SESSION_SECRET` (usado entre patrimônio e chamados) são gerados e gravados em `deploy/.env`, modo `600`. O endereço do banco, dentro da rede, é o hostname `postgres`.
+
+Um volume de Postgres de desenvolvimento já existente não tem o database `auth`, porque `deploy/postgres/init.sh` só roda na criação do volume. Recrie o volume ou crie o usuário e o database à mão, com a mesma senha de `AUTH_DB_PASSWORD`:
+
+```sql
+CREATE USER auth WITH PASSWORD '<AUTH_DB_PASSWORD>';
+CREATE DATABASE auth OWNER auth;
+```
 
 `deploy/update.sh` faz `git pull` na raiz, `pg_dump` de cada database (ficam as cinco cópias mais recentes em `deploy/backups/`), sobe de novo e aplica as migrações pendentes. O `.env` e o volume do Postgres permanecem. Se a migração falha, o script para e indica o dump. Não restaura sozinho.
 

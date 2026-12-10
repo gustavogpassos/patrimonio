@@ -27,6 +27,7 @@ const MESSAGES: Record<string, string> = {
   'credenciais-invalidas': 'Login ou senha incorretos.',
   bloqueado: 'Muitas tentativas. Tente de novo em 15 minutos.',
   'senha-curta': 'A senha deve ter pelo menos 8 caracteres.',
+  'senha-longa': 'A senha deve ter no máximo 256 caracteres.',
   'senha-igual': 'A nova senha deve ser diferente da atual.',
   'senha-atual-incorreta': 'A senha atual está incorreta.',
   'login-invalido': 'Login inválido. Use de 2 a 40 caracteres: letras minúsculas, números, ponto, hífen ou sublinhado.',

@@ -126,6 +126,32 @@ db.test('trocar-senha clears the flag and drops other sessions', async () => {
   expect((await entrar('maria', 'nova-senha-1')).status).toBe(200)
 })
 
+db.test('must-change session can trocar-senha and then /eu answers 200', async () => {
+  now = T0
+  await seed('maria', { must: true })
+  const c = await login()
+  expect((await get('/auth/api/eu', c)).status).toBe(401)
+  expect((await post('/auth/api/trocar-senha', { atual: 'senha-boa-1', nova: 'nova-senha-1' }, c)).status).toBe(204)
+  const eu = await get('/auth/api/eu', c)
+  expect(eu.status).toBe(200)
+  expect(((await eu.json()) as { login: string }).login).toBe('maria')
+})
+
+db.test('passwords over 256 chars: trocar-senha says senha-longa, login counts the attempt without a match', async () => {
+  now = T0
+  await seed('maria')
+  const c = await login()
+  const long = 'x'.repeat(257)
+  const r = await post('/auth/api/trocar-senha', { atual: 'senha-boa-1', nova: long }, c)
+  expect([r.status, await r.json()]).toEqual([400, { error: 'senha-longa' }])
+  await seed('joana')
+  for (let i = 0; i < 5; i++) {
+    const res = await entrar('joana', long)
+    expect([res.status, await res.json()]).toEqual([401, { error: 'credenciais-invalidas' }])
+  }
+  expect(await (await entrar('joana')).json()).toEqual({ error: 'bloqueado' })
+})
+
 db.test('idle and absolute expiry', async () => {
   await seed('maria')
   now = T0

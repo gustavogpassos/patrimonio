@@ -300,7 +300,8 @@ Bun.serve({
       if (stripped === '/api/health' && req.method === 'GET') return json({})
 
       const actor = actorFromHeaders(req.headers)
-      if (!actor || !hasGroup(actor.groups, 'patrimonio')) {
+      if (actor && !hasGroup(actor.groups, 'patrimonio')) return new Response('Sem acesso.', { status: 403 })
+      if (!actor) {
         // chamados reads the equipment list with its own read-only token, nothing else
         const bearer = /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1]
         const lookupAllowed =

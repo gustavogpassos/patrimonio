@@ -116,9 +116,9 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
         res = await serveStatic(url.pathname, deps.distDir ?? DEFAULT_DIST)
       } else res = notFound()
     } catch (e) {
-      // Unexpected errors: empty body, no details.
+      // Unexpected errors: empty body to the client; message and stack (never the request) to the log.
       res = e instanceof HttpError ? fail(e.code, e.status) : json({}, 500)
-      if (!(e instanceof HttpError)) log('error')
+      if (!(e instanceof HttpError)) log(`error ${e instanceof Error ? `${e.message}\n${e.stack}` : String(e)}`)
     }
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!res.headers.has(k)) res.headers.set(k, v)
     log(`${req.method} ${pattern} ${res.status}`)

@@ -38,6 +38,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       const { pathname, search } = window.location
       window.location.assign(`/auth/entrar?next=${encodeURIComponent(pathname + search)}`)
     }
+    if (res.status === 403) throw new ApiError('Sem acesso.')
     let message = 'Não foi possível concluir a operação.'
     try {
       const body = (await res.json()) as { error?: string }

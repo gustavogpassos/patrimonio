@@ -229,6 +229,7 @@ for loc in '/patrimonio/' '/chamados/' '/wiki/'; do
   blk="$(location_block "${loc}")"
   [[ -n "${blk}" ]] || { echo "FAIL: nginx missing location ${loc}"; exit 1; }
   grep -q 'auth_request /_auth;' <<<"${blk}" || { echo "FAIL: ${loc} missing auth_request"; exit 1; }
+  grep -q 'error_page 401 = @login;' <<<"${blk}" || { echo "FAIL: ${loc} missing error_page 401 = @login"; exit 1; }
   for h in X-User-Id X-User-Login X-User-Name X-User-Groups; do
     grep -qE "proxy_set_header ${h} \\\$" <<<"${blk}" || { echo "FAIL: ${loc} does not set ${h} from a variable"; exit 1; }
   done
@@ -241,6 +242,10 @@ for loc in '^~ /auth/api/check' '^~ /auth/api/interno/'; do
   blk="$(location_block "${loc}")"
   grep -q 'return 404;' <<<"${blk}" || { echo "FAIL: ${loc} does not return 404"; exit 1; }
 done
+
+blk="$(location_block '@login')"
+grep -q 'return 401;' <<<"${blk}" || { echo "FAIL: @login does not return 401 for API paths"; exit 1; }
+grep -q 'return 302 /auth/entrar?next=' <<<"${blk}" || { echo "FAIL: @login does not redirect to /auth/entrar?next="; exit 1; }
 
 if grep -qi 'authentik' "${CONF}"; then
   echo "FAIL: nginx still references authentik"

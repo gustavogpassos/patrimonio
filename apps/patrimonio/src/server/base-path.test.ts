@@ -117,11 +117,12 @@ describe('base path /patrimonio', () => {
     expect(typeof body.activeCount).toBe('number')
   })
 
-  test('identity without the patrimonio group returns 401', async () => {
+  test('identity without the patrimonio group returns 403', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/dashboard`, {
       headers: { 'X-User-Id': 'u1', 'X-User-Groups': 'wiki' },
     })
-    expect(res.status).toBe(401)
+    expect(res.status).toBe(403)
+    expect(await res.text()).toBe('Sem acesso.')
   })
 
   test('GET /patrimonio/api/health is open; other methods are not', async () => {

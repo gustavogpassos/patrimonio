@@ -14,7 +14,7 @@ import {
   type UserPatch,
 } from '../admin'
 import type { Ctx, Route } from '../index'
-import { normalizeLogin } from '../login'
+import { MAX_PASSWORD, normalizeLogin } from '../login'
 import { deleteUserSessions } from '../sessions'
 import { fail, sessionFromRequest } from './session-routes'
 
@@ -77,6 +77,7 @@ async function userFields(sql: SQL, b: Body, create: boolean): Promise<Fields | 
   }
   if (create) {
     if (typeof b.senha !== 'string' || b.senha.length < 8) return 'senha-curta'
+    if (b.senha.length > MAX_PASSWORD) return 'senha-longa'
     out.senha = b.senha
   }
   return out
@@ -134,6 +135,7 @@ export const adminRoutes: Route[] = [
       const b = await body(req)
       if (!b || typeof b.senha !== 'string') return fail('requisicao-invalida', 400)
       if (b.senha.length < 8) return fail('senha-curta', 400)
+      if (b.senha.length > MAX_PASSWORD) return fail('senha-longa', 400)
       await setTemporaryPassword(sql, id!, await Bun.password.hash(b.senha))
       await deleteUserSessions(sql, id!)
       return new Response(null, { status: 204 })
@@ -150,7 +152,9 @@ export const adminRoutes: Route[] = [
     handler: guarded(async (req, _p, { sql }) => {
       const b = await body(req)
       if (!b) return fail('requisicao-invalida', 400)
-      if (typeof b.key !== 'string' || !KEY_RE.test(b.key) || ['geral', 'home'].includes(b.key)) return fail('chave-invalida', 400)
+      // A key ending in -editar would collide with the wiki-{setor}-editar group.
+      if (typeof b.key !== 'string' || !KEY_RE.test(b.key) || ['geral', 'home'].includes(b.key) || b.key.endsWith('-editar'))
+        return fail('chave-invalida', 400)
       const name = cleanName(b.name)
       if (!name) return fail('nome-invalido', 400)
       return (await createSetor(sql, b.key, name))

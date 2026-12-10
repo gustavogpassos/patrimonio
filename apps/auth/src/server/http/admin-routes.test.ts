@@ -60,7 +60,7 @@ db.test('create user normalizes login and forces password change', async () => {
   expect(await dup.json()).toEqual({ error: 'login-em-uso' })
   for (const [patch, code] of [
     [{ login: 'a' }, 'login-invalido'], [{ login: 'x y' }, 'login-invalido'], [{ setorKey: 'nada' }, 'setor-invalido'],
-    [{ papel: 'chefe' }, 'papel-invalido'], [{ senha: 'curta' }, 'senha-curta'],
+    [{ papel: 'chefe' }, 'papel-invalido'], [{ senha: 'curta' }, 'senha-curta'], [{ senha: 'x'.repeat(257) }, 'senha-longa'],
   ] as const) {
     const bad = await call('POST', A, { ...newUser, login: 'outra', ...patch }, cookie)
     expect([bad.status, await bad.json()]).toEqual([400, { error: code }])
@@ -99,6 +99,8 @@ db.test('reset password sets temporary password, drops sessions and clears the l
   expect(entrar.status).toBe(200)
   expect(((await entrar.json()) as { next: string }).next).toStartWith('/auth/trocar-senha')
   expect((await call('POST', `${A}/${ana}/senha`, { senha: 'curta' }, cookie)).status).toBe(400)
+  const longo = await call('POST', `${A}/${ana}/senha`, { senha: 'x'.repeat(257) }, cookie)
+  expect([longo.status, await longo.json()]).toEqual([400, { error: 'senha-longa' }])
 })
 
 db.test('admin cannot deactivate or demote self', async () => {
@@ -118,7 +120,7 @@ db.test('setores: create, rename, delete rules', async () => {
   const cookie = await session('adm')
   const created = await call('POST', S, { key: 'enfermagem', name: 'Enfermagem' }, cookie)
   expect([created.status, await created.json()]).toEqual([201, { key: 'enfermagem', name: 'Enfermagem', users: 0 }])
-  for (const key of ['geral', 'home', 'A', '1x']) {
+  for (const key of ['geral', 'home', 'A', '1x', 'geral-editar', 'xx-editar']) {
     const res = await call('POST', S, { key, name: 'X' }, cookie)
     expect([res.status, await res.json()]).toEqual([400, { error: 'chave-invalida' }])
   }
