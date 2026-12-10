@@ -79,6 +79,26 @@ db.test('5 wrong passwords lock for 15 min', async () => {
   now = T0
 })
 
+db.test('parallel guesses cannot beat the 5-failure limit', async () => {
+  now = T0
+  await seed('maria')
+  const errors = async (rs: Promise<Response>[]) =>
+    Promise.all((await Promise.all(rs)).map(async (r) => (r.status === 200 ? 'ok' : ((await r.json()) as { error: string }).error)))
+  const wrong = await errors(Array.from({ length: 8 }, () => entrar('maria', 'errada')))
+  expect(wrong.filter((e) => e === 'credenciais-invalidas').length).toBe(5)
+  expect(wrong.filter((e) => e === 'bloqueado').length).toBe(3)
+  expect(await errors([entrar()])).toEqual(['bloqueado'])
+
+  await seed('maria')
+  const mixed = await errors([...Array.from({ length: 8 }, () => entrar('maria', 'errada')), entrar()])
+  expect(mixed.filter((e) => e !== 'bloqueado').length).toBeLessThanOrEqual(5)
+  expect(mixed.filter((e) => e === 'ok').length).toBeLessThanOrEqual(1)
+  // a success must not have erased a lock set by the failures, and vice versa
+  const [u] = await db.sql()`SELECT failed_logins, locked_until IS NOT NULL AS locked FROM users WHERE login = 'maria'`
+  if (mixed.includes('ok')) expect(u.failed_logins).toBeLessThan(5)
+  else expect(u.locked).toBe(true)
+})
+
 db.test('must_change_password: entrar points to trocar-senha and check is 401', async () => {
   now = T0
   await seed('maria', { must: true })

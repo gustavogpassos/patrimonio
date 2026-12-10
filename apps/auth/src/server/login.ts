@@ -23,22 +23,29 @@ export async function attemptLogin(
   | { ok: false; error: 'credenciais-invalidas' | 'bloqueado' }
 > {
   const [u] = await sql`
-    SELECT id, password_hash, active, must_change_password, coalesce(locked_until > to_timestamp(${now}), false) AS locked
+    SELECT id, password_hash, active, must_change_password
     FROM users WHERE login = ${normalizeLogin(login)}`
   if (!u || !u.active) {
     // Same work as a real check so timing does not reveal which logins exist.
     await Bun.password.verify(password, await (dummyHash ??= Bun.password.hash('dummy-password')))
     return { ok: false, error: 'credenciais-invalidas' }
   }
+  // Claim an attempt atomically before the slow verify, so parallel guesses cannot all
+  // slip past a lock that is set only after they started. At most LOCK_AFTER attempts
+  // can be in flight or failed per lock window.
+  const [claim] = await sql`UPDATE users SET failed_logins = failed_logins + 1
+    WHERE id = ${u.id} AND failed_logins < ${LOCK_AFTER} AND (locked_until IS NULL OR locked_until <= to_timestamp(${now}))
+    RETURNING failed_logins AS n`
+  if (!claim) return { ok: false, error: 'bloqueado' }
   const good = await Bun.password.verify(password, u.password_hash)
-  if (u.locked) return { ok: false, error: 'bloqueado' }
   if (!good) {
-    await sql`UPDATE users SET
-      locked_until = CASE WHEN failed_logins + 1 >= ${LOCK_AFTER} THEN to_timestamp(${now + LOCK_SECONDS}) ELSE locked_until END,
-      failed_logins = CASE WHEN failed_logins + 1 >= ${LOCK_AFTER} THEN 0 ELSE failed_logins + 1 END
-      WHERE id = ${u.id}`
+    if (claim.n >= LOCK_AFTER)
+      await sql`UPDATE users SET failed_logins = 0, locked_until = to_timestamp(${now + LOCK_SECONDS}) WHERE id = ${u.id}`
     return { ok: false, error: 'credenciais-invalidas' }
   }
-  await sql`UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ${u.id}`
+  // Never erase a lock that a concurrent failure just set.
+  const ok = await sql`UPDATE users SET failed_logins = 0, locked_until = NULL
+    WHERE id = ${u.id} AND (locked_until IS NULL OR locked_until <= to_timestamp(${now})) RETURNING id`
+  if (!ok.length) return { ok: false, error: 'bloqueado' }
   return { ok: true, userId: u.id, mustChangePassword: u.must_change_password }
 }
