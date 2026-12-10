@@ -1,4 +1,5 @@
 import type { SQL } from 'bun'
+import { join, resolve, sep } from 'node:path'
 import { bootstrapAdmin } from './db/bootstrap'
 import { openDatabase } from './db/schema'
 import { adminRoutes } from './http/admin-routes'
@@ -62,6 +63,28 @@ export function matchRoute(
   return null
 }
 
+const DEFAULT_DIST = join(import.meta.dir, '..', '..', 'dist')
+const notFound = () => fail('nao-encontrado', 404)
+const isShellPage = (p: string) => ['/', '/auth/entrar', '/auth/trocar-senha', '/auth/admin'].includes(p) || p.startsWith('/auth/admin/')
+
+// GET only: the SPA shell for its pages, else a file inside distDir (never outside it), else 404.
+async function serveStatic(pathname: string, distDir: string): Promise<Response> {
+  const root = resolve(distDir)
+  const index = Bun.file(join(root, 'index.html'))
+  if (isShellPage(pathname)) return (await index.exists()) ? new Response(index) : notFound()
+  if (!pathname.startsWith('/auth/') || pathname.startsWith('/auth/api/')) return notFound()
+  let rel: string
+  try {
+    rel = decodeURIComponent(pathname.slice('/auth/'.length))
+  } catch {
+    return notFound()
+  }
+  const target = resolve(root, rel)
+  if (rel === '' || rel.includes('\0') || rel.includes('\\') || !target.startsWith(root + sep)) return notFound()
+  const file = Bun.file(target)
+  return (await file.exists()) ? new Response(file) : notFound()
+}
+
 const SECURITY_HEADERS: Record<string, string> = {
   'Cache-Control': 'private, no-store',
   'X-Content-Type-Options': 'nosniff',
@@ -84,7 +107,10 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       if (hit) {
         pattern = hit.route.pattern
         res = await hit.route.handler(req, url, hit.params, ctx)
-      } else res = fail('nao-encontrado', 404)
+      } else if (req.method === 'GET') {
+        pattern = 'static'
+        res = await serveStatic(url.pathname, deps.distDir ?? DEFAULT_DIST)
+      } else res = notFound()
     } catch (e) {
       // Unexpected errors: empty body, no details.
       res = e instanceof HttpError ? fail(e.code, e.status) : json({}, 500)
