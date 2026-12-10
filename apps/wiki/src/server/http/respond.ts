@@ -1,5 +1,6 @@
 export type ErrorCode =
   | 'nao-autenticado'
+  | 'proibido'
   | 'nao-encontrado'
   | 'titulo-vazio'
   | 'nome-repetido'

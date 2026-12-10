@@ -12,6 +12,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/auth': 'http://127.0.0.1:8790',
       '/wiki/api': { target: 'http://127.0.0.1:8789', changeOrigin: true },
     },
   },

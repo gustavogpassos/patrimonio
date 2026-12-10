@@ -1,6 +1,6 @@
 import { expect } from 'bun:test'
 import { useTestDatabase } from '../db/test-db'
-import { call, cookieFor, expectSecurityHeaders, makeHandler } from './test-helpers'
+import { call, headersFor, expectSecurityHeaders, makeHandler } from './test-helpers'
 
 const db = useTestDatabase()
 const handler = () => makeHandler(db.sql())
@@ -11,7 +11,7 @@ const ALMOX = ['wiki', 'wiki-almoxarifado']
 
 type R = Record<string, any>
 const req = (method: string, path: string, groups: string[], body?: unknown, sub = 'u1') =>
-  call(handler(), method, path, { cookie: cookieFor(groups, sub), body })
+  call(handler(), method, path, { headers: headersFor(groups, sub), body })
 const j = async (res: Response): Promise<R> => res.json()
 
 const spaces: Record<string, string> = {}
@@ -119,7 +119,7 @@ db.test('validacao: titulo, tipo, kind, json, tipos errados, corpo grande', asyn
   await reset()
   const post = (body: unknown, raw?: string) =>
     raw !== undefined
-      ? call(handler(), 'POST', '/wiki/api/spaces/financeiro/nodes', { cookie: cookieFor(ROOT), rawBody: raw })
+      ? call(handler(), 'POST', '/wiki/api/spaces/financeiro/nodes', { headers: headersFor(ROOT), rawBody: raw })
       : req('POST', '/wiki/api/spaces/financeiro/nodes', ROOT, body)
   const code = async (res: Response) => ((await res.json()) as R).error
   for (const title of ['', '   ', '!!!', 'a'.repeat(201), 5, null]) {

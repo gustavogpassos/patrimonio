@@ -1,15 +1,15 @@
 import { expect } from 'bun:test'
 import { useTestDatabase } from '../db/test-db'
-import { call, cookieFor, makeHandler } from './test-helpers'
+import { call, headersFor, makeHandler } from './test-helpers'
 
 const db = useTestDatabase()
 const handler = () => makeHandler(db.sql())
 const ROOT = ['wiki', 'wiki-geral-editar']
-const get = (path: string, groups: string[]) => call(handler(), 'GET', path, { cookie: cookieFor(groups) })
+const get = (path: string, groups: string[]) => call(handler(), 'GET', path, { headers: headersFor(groups) })
 const post = (body: unknown, groups = ROOT) =>
-  call(handler(), 'POST', '/wiki/api/admin/spaces', { cookie: cookieFor(groups), body })
+  call(handler(), 'POST', '/wiki/api/admin/spaces', { headers: headersFor(groups), body })
 const patch = (id: string, body: unknown, groups = ROOT) =>
-  call(handler(), 'PATCH', `/wiki/api/admin/spaces/${id}`, { cookie: cookieFor(groups), body })
+  call(handler(), 'PATCH', `/wiki/api/admin/spaces/${id}`, { headers: headersFor(groups), body })
 const valid = { key: 'compras', name: 'Compras', color: '#0f766e', description: 'Setor' }
 
 async function reset() {
@@ -64,7 +64,7 @@ db.test('ordem pt-BR sensivel a acento, insensivel a maiuscula', async () => {
 db.test('rotas de gestao sem root: 404', async () => {
   await reset()
   for (const [m, p] of [['GET', '/wiki/api/admin/spaces'], ['POST', '/wiki/api/admin/spaces'], ['PATCH', '/wiki/api/admin/spaces/x']] as const) {
-    const res = await call(handler(), m, p, { cookie: cookieFor(['wiki', 'wiki-compras-editar']), body: valid })
+    const res = await call(handler(), m, p, { headers: headersFor(['wiki', 'wiki-compras-editar']), body: valid })
     expect(res.status).toBe(404)
     expect(await res.json()).toEqual({ error: 'nao-encontrado' })
   }
@@ -86,7 +86,7 @@ db.test('POST: corpo e campos invalidos', async () => {
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: code })
   }
-  await expectErr(await call(handler(), 'POST', '/wiki/api/admin/spaces', { cookie: cookieFor(ROOT), rawBody: '{nope' }), 'chave-invalida')
+  await expectErr(await call(handler(), 'POST', '/wiki/api/admin/spaces', { headers: headersFor(ROOT), rawBody: '{nope' }), 'chave-invalida')
   await expectErr(await post([]), 'chave-invalida')
   await expectErr(await post({ ...valid, name: 5 }), 'chave-invalida')
   await expectErr(await post({ ...valid, name: '   ' }), 'titulo-vazio')

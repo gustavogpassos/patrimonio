@@ -194,7 +194,7 @@ export const nodesRoutes: Route[] = [
       const pageType = b.kind === 'page' ? parsePageType(b.pageType) : null
       const html = b.kind === 'page' ? parseBody(b.body ?? '').html : null
       const parentId = parseParent(b.parentId)
-      const { sub, name } = c.actor
+      const { id: sub, name } = c.actor
       const id = await conflictSafe(() =>
         c.sql.begin(async (tx) => {
           await assertFolder(tx, parentId, space.id)
@@ -226,7 +226,7 @@ export const nodesRoutes: Route[] = [
     method: 'PATCH',
     pattern: '/wiki/api/pages/:id',
     handler: async (c) => {
-      const { sub, name } = c.actor
+      const { id: sub, name } = c.actor
       const raw = await c.req.text() // read before the row lock so a slow client cannot hold it
       await c.sql.begin(async (tx) => {
         const n = requirePage(await lockNode(tx, c, c.params.id!, true))
@@ -305,7 +305,7 @@ export const nodesRoutes: Route[] = [
     method: 'POST',
     pattern: '/wiki/api/pages/:id/revisions/:revId/restore',
     handler: async (c) => {
-      const { sub, name } = c.actor
+      const { id: sub, name } = c.actor
       await c.sql.begin(async (tx) => {
         const n = requirePage(await lockNode(tx, c, c.params.id!, true))
         const [rev] = (await tx`

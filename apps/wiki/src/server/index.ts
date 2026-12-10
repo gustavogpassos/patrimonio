@@ -2,18 +2,17 @@ import type { SQL } from 'bun'
 import { join, resolve, sep } from 'node:path'
 import { isRoot } from './access'
 import { openDatabase } from './db/migrate'
-import { authRoutes, type AuthEnv } from './http/auth'
 import { fail, HttpError, json, notFound } from './http/respond'
 import { matchRoute, type Route } from './http/router'
 import { filesRoutes } from './http/files'
 import { nodesRoutes } from './http/nodes'
 import { readRoutes } from './http/read'
 import { spacesRoutes } from './http/spaces'
-import { open } from './session'
+import { actorFromHeaders } from './actor'
 
 export type Deps = {
   sql: SQL
-  env: AuthEnv
+  authUrl?: string // auth service; used by the directory lookup (Task 10)
   fetch?: typeof fetch
   now?: () => number // unix seconds
   log?: (line: string) => void
@@ -26,8 +25,8 @@ const routes: Route[] = [
     method: 'GET',
     pattern: '/wiki/api/session',
     handler: (c) => {
-      const { sub, email, name, groups } = c.actor
-      return json({ sub, email, name, root: isRoot(groups) })
+      const { id, login, name, groups } = c.actor
+      return json({ id, login, name, root: isRoot(groups) })
     },
   },
   ...spacesRoutes,
@@ -66,25 +65,14 @@ async function serveStatic(pathname: string, distDir: string): Promise<Response>
   return (await index.exists()) ? new Response(index) : notFound()
 }
 
-function sessionCookie(req: Request): string | undefined {
-  for (const part of (req.headers.get('cookie') ?? '').split(';')) {
-    const t = part.trim()
-    if (t.startsWith('wiki_session=')) return t.slice('wiki_session='.length)
-  }
-  return undefined
-}
-
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
-  const now = deps.now ?? (() => Math.floor(Date.now() / 1000))
   const log = deps.log ?? console.log
-  const publicRoutes = authRoutes({ env: deps.env, fetch: deps.fetch ?? fetch, now })
 
   // `seen.pattern` is set as soon as a route matches, so errors still log the route model.
   async function dispatch(req: Request, url: URL, seen: { pattern: string }): Promise<Response> {
-    const pub = matchRoute(publicRoutes, req.method, url.pathname)
-    if (pub) {
-      seen.pattern = pub.route.pattern
-      return pub.route.handler(req, url)
+    if (req.method === 'GET' && url.pathname === '/wiki/api/health') {
+      seen.pattern = '/wiki/api/health'
+      return json({})
     }
     const hit = matchRoute(routes, req.method, url.pathname)
     if (!hit) {
@@ -97,9 +85,9 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
     }
     seen.pattern = hit.route.pattern
 
-    const token = sessionCookie(req)
-    const actor = token ? open(token, now()) : null
-    if (!actor || !actor.groups.includes('wiki')) return fail('nao-autenticado', 401)
+    const actor = actorFromHeaders(req.headers)
+    if (!actor) return fail('nao-autenticado', 401)
+    if (!actor.groups.includes('wiki')) return fail('proibido', 403)
     return hit.route.handler({ sql: deps.sql, actor, req, url, params: hit.params })
   }
 
@@ -124,11 +112,7 @@ if (import.meta.main) {
   const port = Number(process.env.PORT ?? 8789)
   Bun.serve({ hostname: '0.0.0.0', port, maxRequestBodySize: 12 * 1024 * 1024, fetch: createHandler({
       sql,
-      env: {
-        INTRANET_IP: process.env.INTRANET_IP,
-        AUTHENTIK_ISSUER: process.env.AUTHENTIK_ISSUER,
-        WIKI_OIDC_SECRET: process.env.WIKI_OIDC_SECRET,
-      },
+      authUrl: process.env.AUTH_URL ?? 'http://auth:8790',
     }) })
   console.log(`Wiki ouvindo em http://0.0.0.0:${port}`)
 }

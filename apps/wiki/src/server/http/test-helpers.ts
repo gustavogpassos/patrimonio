@@ -1,35 +1,29 @@
 import type { SQL } from 'bun'
 import { createHandler } from '../index'
-import { seal, type SessionActor } from '../session'
 
 export const NOW = 1_000_000
 export const ORIGIN = 'http://localhost'
 
-process.env.SESSION_SECRET ??= Buffer.alloc(32, 7).toString('base64')
-
-export const ENV = {
-  INTRANET_IP: '10.0.0.5',
-  AUTHENTIK_ISSUER: 'http://authentik:9000/authentik/application/o/wiki/',
-  WIKI_OIDC_SECRET: 'oidc-secret',
-}
-
 export function makeHandler(sql: SQL = {} as SQL, fetchFn?: typeof fetch) {
-  return createHandler({ sql, env: ENV, fetch: fetchFn, now: () => NOW, log: () => {} })
+  return createHandler({ sql, fetch: fetchFn, now: () => NOW, log: () => {} })
 }
 
-export function cookieFor(groups: string[], sub = 'u1'): string {
-  const actor: SessionActor = { sub, email: `${sub}@x.test`, name: `Nome ${sub}`, groups }
-  return `wiki_session=${seal(actor, NOW)}`
+export function headersFor(groups: string[], id = 'u1'): Record<string, string> {
+  return {
+    'X-User-Id': id,
+    'X-User-Login': id,
+    'X-User-Name': encodeURIComponent(`Nome ${id}`),
+    'X-User-Groups': groups.join(','),
+  }
 }
 
 export function call(
   handler: (req: Request) => Promise<Response>,
   method: string,
   path: string,
-  opts: { cookie?: string; body?: unknown; rawBody?: string } = {},
+  opts: { headers?: Record<string, string>; body?: unknown; rawBody?: string } = {},
 ) {
-  const headers: Record<string, string> = {}
-  if (opts.cookie) headers.cookie = opts.cookie
+  const headers: Record<string, string> = { ...opts.headers }
   const body = opts.rawBody ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body))
   if (body !== undefined) headers['content-type'] = 'application/json'
   return handler(new Request(ORIGIN + path, { method, headers, body, redirect: 'manual' }))

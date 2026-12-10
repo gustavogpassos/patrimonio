@@ -36,8 +36,8 @@ export class ApiError extends Error {
 }
 
 export function goToLogin() {
-  const rest = window.location.pathname.slice(BASE_PATH.length) || '/'
-  window.location.href = `${BASE_PATH}/api/auth/login?next=${encodeURIComponent(rest)}`
+  const { pathname, search } = window.location
+  window.location.href = `/auth/entrar?next=${encodeURIComponent(pathname + search)}`
 }
 
 // A 401 on a write must not navigate away: the editor would lose unsaved work (R20).
@@ -65,7 +65,7 @@ const jsonInit = (method: string, data: unknown): RequestInit => ({
 })
 
 export const api = {
-  session: () => request<{ sub: string; email: string; name: string; root: boolean }>('/session'),
+  session: () => request<{ id: string; login: string; name: string; root: boolean }>('/session'),
   spaces: () => request<Space[]>('/spaces'),
   tree: (key: string) => request<{ nodes: TreeNode[] }>(`/spaces/${encodeURIComponent(key)}/tree`).then((r) => r.nodes),
   resolve: (path: string) => request<ResolveResult>(`/resolve?path=${encodeURIComponent(path)}`),

@@ -1,6 +1,6 @@
 import { expect } from 'bun:test'
 import { useTestDatabase } from '../db/test-db'
-import { cookieFor, expectSecurityHeaders, makeHandler, ORIGIN } from './test-helpers'
+import { headersFor, expectSecurityHeaders, makeHandler, ORIGIN } from './test-helpers'
 
 const db = useTestDatabase()
 const handler = () => makeHandler(db.sql())
@@ -14,7 +14,7 @@ const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x4
 const PDF = new TextEncoder().encode('%PDF-1.4 secret')
 
 const req = (method: string, path: string, groups: string[], opts: { body?: unknown; form?: FormData } = {}) => {
-  const headers: Record<string, string> = { cookie: cookieFor(groups) }
+  const headers: Record<string, string> = headersFor(groups)
   let body: BodyInit | undefined
   if (opts.form) body = opts.form
   else if (opts.body !== undefined) {

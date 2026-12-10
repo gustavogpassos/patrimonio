@@ -1,6 +1,6 @@
 import { expect, spyOn } from 'bun:test'
 import { useTestDatabase } from '../db/test-db'
-import { cookieFor, ENV, makeHandler, ORIGIN } from './test-helpers'
+import { headersFor, makeHandler, ORIGIN } from './test-helpers'
 
 const db = useTestDatabase()
 const ROOT = ['wiki', 'wiki-geral-editar']
@@ -9,7 +9,7 @@ const ALMOX = ['wiki', 'wiki-almoxarifado']
 
 type R = Record<string, any>
 const get = (path: string, groups: string[]) =>
-  makeHandler(db.sql())(new Request(ORIGIN + path, { headers: { cookie: cookieFor(groups) } }))
+  makeHandler(db.sql())(new Request(ORIGIN + path, { headers: headersFor(groups) }))
 const resolve = (path: string, groups: string[]) => get(`/wiki/api/resolve?path=${encodeURIComponent(path)}`, groups)
 const search = (q: string, groups: string[]) => get(`/wiki/api/search?q=${encodeURIComponent(q)}`, groups)
 const results = async (q: string, groups: string[]) => ((await (await search(q, groups)).json()) as R).results as R[]
@@ -89,7 +89,7 @@ db.test('resolve: double encoded or encoded separators never reach the DB', asyn
   expect(await res2.json()).toEqual(MISSING_HOME)
   // handler with an unusable sql would throw if touched
   const h = makeHandler({} as any)
-  const res3 = await h(new Request(ORIGIN + '/wiki/api/resolve?path=a%252fb', { headers: { cookie: cookieFor(ROOT) } }))
+  const res3 = await h(new Request(ORIGIN + '/wiki/api/resolve?path=a%252fb', { headers: headersFor(ROOT) }))
   expect(await res3.json()).toEqual(MISSING_HOME)
 })
 
@@ -144,10 +144,10 @@ db.test('search: postgres error -> empty results, nothing logged with q', async 
   const lines: string[] = []
   const { createHandler } = await import('../index')
   const failing = (() => { throw new Error('boom') }) as any
-  const h = createHandler({ sql: failing as any, env: ENV, now: () => 1_000_000, log: (l) => lines.push(l) })
+  const h = createHandler({ sql: failing as any, now: () => 1_000_000, log: (l) => lines.push(l) })
   const errors = spyOn(console, 'error').mockImplementation(() => {})
   try {
-    const res = await h(new Request(ORIGIN + '/wiki/api/search?q=segredo', { headers: { cookie: cookieFor(ROOT) } }))
+    const res = await h(new Request(ORIGIN + '/wiki/api/search?q=segredo', { headers: headersFor(ROOT) }))
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ results: [] })
     expect(errors.mock.calls).toEqual([['search-error']]) // the search handler logs through console.error

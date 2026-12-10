@@ -10,6 +10,18 @@ import { ShellProvider } from './lib/shell'
 import { Resolved } from './screens/Resolved'
 import { SpacesAdmin } from './screens/SpacesAdmin'
 
+declare module 'react' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace JSX {
+    interface IntrinsicElements {
+      'intranet-barra': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement>, HTMLElement> & {
+        app: string
+        menu?: boolean
+      }
+    }
+  }
+}
+
 const wide = () => window.matchMedia('(min-width: 768px)').matches
 
 function Layout({ spaces, root, reloadSpaces }: { spaces: Space[]; root: boolean; reloadSpaces: () => Promise<void> }) {
@@ -19,20 +31,22 @@ function Layout({ spaces, root, reloadSpaces }: { spaces: Space[]; root: boolean
     if (!wide()) setMenu(false) // close the drawer after navigating on a narrow screen
   }, [pathname])
 
+  useEffect(() => {
+    // the bar's toggle opens/closes the sidebar
+    const onMenu = () => setMenu((m) => !m)
+    window.addEventListener('intranet-barra:menu', onMenu)
+    return () => window.removeEventListener('intranet-barra:menu', onMenu)
+  }, [])
+
   return (
     <ShellProvider spaces={spaces} root={root}>
       <div className="flex h-screen flex-col">
+        <intranet-barra app="wiki" menu />
         <header className="flex items-center gap-3 border-b border-stone-200 px-4 py-2">
-          <button type="button" className="rounded border border-stone-300 px-2 py-1 text-sm md:hidden" onClick={() => setMenu((m) => !m)}>
-            Menu
-          </button>
           <Link to="/home" className="font-semibold">Wiki</Link>
           <div className="flex flex-1 justify-center">
             <Search />
           </div>
-          <form method="post" action={`${BASE_PATH}/api/auth/logout`}>
-            <button type="submit" className="rounded border border-stone-300 px-3 py-1 text-sm hover:bg-stone-100">Sair</button>
-          </form>
         </header>
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <Sidebar open={menu} />

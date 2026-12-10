@@ -1,9 +1,9 @@
 import type { SQL } from 'bun'
-import type { SessionActor } from '../session'
+import type { Actor } from '../actor'
 
 export type Ctx = {
   sql: SQL
-  actor: SessionActor
+  actor: Actor
   req: Request
   url: URL
   params: Record<string, string>
@@ -11,10 +11,8 @@ export type Ctx = {
 
 type Result = Response | Promise<Response>
 
-// Authenticated route: the middleware already checked the cookie and the "wiki" group.
+// Authenticated route: the middleware already resolved the actor from the auth headers and checked the "wiki" group.
 export type Route = { method: string; pattern: string; handler: (c: Ctx) => Result }
-// Public route (only /wiki/api/auth/*): no session required.
-export type PublicRoute = { method: string; pattern: string; handler: (req: Request, url: URL) => Result }
 
 export function matchRoute<R extends { method: string; pattern: string }>(
   routes: R[],

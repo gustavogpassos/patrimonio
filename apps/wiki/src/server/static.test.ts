@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHandler } from './index'
-import { CSP, ENV, NOW, ORIGIN } from './http/test-helpers'
+import { CSP, NOW, ORIGIN } from './http/test-helpers'
 
 let root: string
 let handler: (req: Request) => Promise<Response>
@@ -16,7 +16,7 @@ beforeAll(() => {
   writeFileSync(join(dist, 'assets', 'app.js'), 'console.log(1)')
   writeFileSync(join(dist, 'assets', 'app.css'), 'body{}')
   writeFileSync(join(root, 'secret.txt'), 'segredo')
-  handler = createHandler({ sql: {} as never, env: ENV, now: () => NOW, log: () => {}, distDir: dist })
+  handler = createHandler({ sql: {} as never, now: () => NOW, log: () => {}, distDir: dist })
 })
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
