@@ -3,7 +3,6 @@ import { createCipheriv, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
-import { seal, sessionCookie } from '@/server/session'
 
 const TEST_SESSION_SECRET = Buffer.from(new Uint8Array(32).fill(7)).toString(
   'base64',
@@ -103,58 +102,34 @@ describe('base path /patrimonio', () => {
     }
   })
 
-  test('GET /patrimonio/api/dashboard without cookie returns 401', async () => {
+  test('GET /patrimonio/api/dashboard without identity headers returns 401', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/dashboard`)
     expect(res.status).toBe(401)
     expect(await res.text()).toBe('Não autorizado.')
   })
 
-  test('GET /patrimonio/api/dashboard with session cookie returns 200', async () => {
-    process.env.SESSION_SECRET = TEST_SESSION_SECRET
-    const now = Math.floor(Date.now() / 1000)
-    const cookie = sessionCookie(seal(['patrimonio'], 'sub', 'a@b.c', now))
+  test('GET /patrimonio/api/dashboard with identity headers returns 200', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/dashboard`, {
-      headers: { Cookie: cookie.split(';')[0] ?? '' },
+      headers: { 'X-User-Id': 'u1', 'X-User-Login': 'joao', 'X-User-Groups': 'patrimonio,wiki' },
     })
     expect(res.status).toBe(200)
-    expect(res.headers.get('content-type') ?? '').toContain('application/json')
     const body = (await res.json()) as { activeCount?: unknown }
     expect(typeof body.activeCount).toBe('number')
   })
 
-  test('POST logout clears both apps and the wiki, then redirects to Authentik', async () => {
-    const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/auth/logout`, {
-      method: 'POST',
-      redirect: 'manual',
+  test('identity without the patrimonio group returns 401', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/dashboard`, {
+      headers: { 'X-User-Id': 'u1', 'X-User-Groups': 'wiki' },
     })
-    expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe(
-      '/authentik/if/flow/default-invalidation-flow/',
-    )
-    const cookies = res.headers.getSetCookie().join('\n')
-    expect(cookies).toContain('patrimonio_session=;')
-    expect(cookies).toContain('chamados_session=;')
-    expect(cookies).toContain('jwt=;')
-    expect(cookies).not.toContain('authentik_session')
+    expect(res.status).toBe(401)
   })
 
-  test('GET logout does nothing', async () => {
-    const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/auth/logout`, {
-      redirect: 'manual',
-    })
-    expect(res.status).toBe(404)
-    expect(res.headers.getSetCookie()).toEqual([])
-  })
-
-  test('session minted by another app (aud chamados or none) returns 401', async () => {
-    const exp = Math.floor(Date.now() / 1000) + 900
-    for (const aud of ['chamados', undefined]) {
-      const token = sealRaw({ aud, groups: ['patrimonio'], sub: 's', email: '', exp })
-      const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/equipment`, {
-        headers: { Cookie: `patrimonio_session=${token}` },
-      })
-      expect(res.status).toBe(401)
-    }
+  test('GET /patrimonio/api/health is open; other methods are not', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/patrimonio/api/health`)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({})
+    const post = await fetch(`http://127.0.0.1:${port}/patrimonio/api/health`, { method: 'POST' })
+    expect(post.status).toBe(401)
   })
 
   test('equipment lookup token reads GET /api/equipment and nothing else', async () => {
@@ -175,11 +150,6 @@ describe('base path /patrimonio', () => {
       const res = await fetch(`${base}${path}`, { method, headers: auth })
       expect(res.status).toBe(401)
     }
-
-    const asCookie = await fetch(`${base}/equipment`, {
-      headers: { Cookie: `patrimonio_session=${auth.Authorization.slice(7)}` },
-    })
-    expect(asCookie.status).toBe(401)
 
     const expired = sealRaw({ aud: 'patrimonio-equipment', sub: 's', exp: exp - 120 })
     const late = await fetch(`${base}/equipment`, { headers: { Authorization: `Bearer ${expired}` } })

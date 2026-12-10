@@ -1,5 +1,4 @@
 import { ShortcutHint } from '@/components/ShortcutHint'
-import { BASE_PATH } from '@/base-path'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -17,7 +16,6 @@ import {
   DatabaseBackup,
   FolderTree,
   LayoutDashboard,
-  LogOut,
   Menu,
   MonitorSmartphone,
   PanelLeftClose,
@@ -31,6 +29,18 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+
+declare module 'react' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace JSX {
+    interface IntrinsicElements {
+      'intranet-barra': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement>, HTMLElement> & {
+        app: string
+        menu?: boolean
+      }
+    }
+  }
+}
 
 const COLLAPSE_KEY = 'patrimonio.nav-collapsed'
 
@@ -68,7 +78,6 @@ function SidebarBody({
   onNavigate,
   onBackup,
   onRestore,
-  onLogout,
   header,
 }: {
   navId: string
@@ -76,7 +85,6 @@ function SidebarBody({
   onNavigate?: () => void
   onBackup: () => void
   onRestore: () => void
-  onLogout: () => void
   header: ReactNode
 }) {
   return (
@@ -135,15 +143,6 @@ function SidebarBody({
           <Upload className="size-4" />
           <span className={cn(collapsed && 'sr-only')}>Restaurar</span>
         </Button>
-        <Button
-          variant="outline"
-          title={collapsed ? 'Sair' : undefined}
-          className={cn('min-h-11 w-full', collapsed ? 'px-0' : 'justify-start')}
-          onClick={onLogout}
-        >
-          <LogOut className="size-4" />
-          <span className={cn(collapsed && 'sr-only')}>Sair</span>
-        </Button>
         <p className={cn('px-2 pt-1 text-xs text-muted-foreground', collapsed && 'sr-only')}>
           versão 0.1.0
         </p>
@@ -185,6 +184,16 @@ export function AppShell() {
     return () => desktop.removeEventListener('change', closeOnDesktop)
   }, [])
 
+  useEffect(() => {
+    // the bar's toggle: collapse the sidebar on desktop, open the drawer on small screens
+    const onMenu = () => {
+      if (window.matchMedia('(min-width: 1024px)').matches) toggleCollapsed()
+      else setMobileOpen((open) => !open)
+    }
+    window.addEventListener('intranet-barra:menu', onMenu)
+    return () => window.removeEventListener('intranet-barra:menu', onMenu)
+  }, [])
+
   function toggleCollapsed() {
     setCollapsed((current) => {
       const next = !current
@@ -195,15 +204,6 @@ export function AppShell() {
       }
       return next
     })
-  }
-
-  function handleLogout() {
-    // POST only: a GET logout could be triggered by any site (top-level navigation)
-    const form = document.createElement('form')
-    form.method = 'post'
-    form.action = `${BASE_PATH}/api/auth/logout`
-    document.body.append(form)
-    form.submit()
   }
 
   async function handleBackup() {
@@ -234,7 +234,9 @@ export function AppShell() {
   const section = currentSection(location.pathname)
 
   return (
-    <div className="flex h-svh overflow-hidden bg-zinc-50">
+    <div className="flex h-svh flex-col overflow-hidden bg-zinc-50">
+      <intranet-barra app="patrimonio" menu />
+      <div className="flex min-h-0 flex-1">
       <aside
         className={cn(
           'hidden h-full shrink-0 overflow-hidden border-r bg-white transition-[width] duration-200 ease-out lg:flex',
@@ -246,7 +248,6 @@ export function AppShell() {
           collapsed={collapsed}
           onBackup={() => void handleBackup()}
           onRestore={openRestore}
-          onLogout={() => void handleLogout()}
           header={
             <div
               className={cn(
@@ -285,7 +286,6 @@ export function AppShell() {
               onNavigate={() => setMobileOpen(false)}
               onBackup={() => void handleBackup()}
               onRestore={openRestore}
-              onLogout={() => void handleLogout()}
               header={
                 <div className="flex items-start justify-between gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4">
                   <div className="min-w-0">
@@ -344,6 +344,7 @@ export function AppShell() {
           e.target.value = ''
         }}
       />
+      </div>
     </div>
   )
 }
