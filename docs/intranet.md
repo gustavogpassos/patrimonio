@@ -115,7 +115,7 @@ A instalação avulsa (systemd, porta 8787, SQLite) não recebe mais atualizaç�
 1. Na máquina da intranet, instale a intranet com o `curl ... | sudo bash` da seção Operação. Ela fica em `/opt/intranet`, separada do clone da instalação avulsa.
 2. Na máquina antiga, pare o serviço para que nenhuma gravação fique de fora: `sudo systemctl stop patrimonio` (instalação sem `sudo`: `systemctl --user stop patrimonio`).
 3. O banco fica em `data/patrimonio.db` dentro da pasta da instalação: `/opt/patrimonio` quando instalado com `sudo`, `~/patrimonio` sem. Se a intranet roda em outra máquina, copie o arquivo e, se existir, o `patrimonio.db-wal` ao lado dele.
-4. Na máquina da intranet: `sudo bash /opt/intranet/deploy/import-patrimonio.sh /caminho/do/patrimonio.db`. O comando mostra quantos registros entraram de cada tabela.
+4. Na máquina da intranet: `sudo bash /opt/intranet/deploy/import-patrimonio.sh /caminho/do/patrimonio.db`. O comando mostra quantos registros entraram de cada tabela. Outra forma: em `http://IP/patrimonio/`, o botão de restaurar da barra lateral aceita o mesmo `.db` (ou o arquivo do botão de backup da versão avulsa). Pela interface, os dados atuais do patrimônio são substituídos.
 5. Confira em `http://IP/patrimonio/` com um usuário do setor TI.
 6. Na máquina antiga, desligue o serviço de vez: `sudo systemctl disable patrimonio`. O arquivo antigo fica como cópia.
 

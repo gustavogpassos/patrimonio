@@ -1,8 +1,9 @@
 import { Database } from 'bun:sqlite'
-import { copyFileSync, existsSync, unlinkSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AppError } from './errors'
+import { importSqlite } from './import-sqlite'
 import { usesPostgres } from './postgres'
 import { all, exec, run, transaction } from './sql'
 import { closeDb, getDb, getDbPath, reopenDatabase } from './sqlite'
@@ -44,8 +45,49 @@ async function insertDump(table: (typeof TABLES)[number], rows: Array<Record<str
   )`)
 }
 
+const SQLITE_MAGIC = 'SQLite format 3\0'
+
+function isPatrimonioSqlite(path: string): boolean {
+  const probe = new Database(path, { readonly: true })
+  try {
+    // `equipamentos` is the table name from before the English schema migration.
+    return !!probe
+      .query(`SELECT name FROM sqlite_master WHERE type='table' AND name IN ('equipment', 'equipamentos')`)
+      .get()
+  } finally {
+    probe.close()
+  }
+}
+
+// A .db saved by the standalone install, restored into the intranet's Postgres.
+async function restoreSqliteIntoPostgres(bytes: Uint8Array) {
+  const dir = mkdtempSync(join(tmpdir(), 'patrimonio-restore-'))
+  const path = join(dir, 'patrimonio.db')
+  try {
+    await Bun.write(path, bytes)
+    let valid = false
+    try {
+      valid = isPatrimonioSqlite(path)
+    } catch {
+      // not a readable SQLite file
+    }
+    if (!valid) throw new AppError('Arquivo não é um banco do Patrimônio.')
+    try {
+      await importSqlite(path, process.env.DATABASE_URL ?? '', { replace: true })
+    } catch (err) {
+      throw new AppError(err instanceof Error ? err.message : 'Arquivo não é um banco do Patrimônio.')
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 export async function importDatabase(bytes: Uint8Array) {
   if (usesPostgres()) {
+    if (new TextDecoder().decode(bytes.subarray(0, SQLITE_MAGIC.length)) === SQLITE_MAGIC) {
+      await restoreSqliteIntoPostgres(bytes)
+      return
+    }
     let parsed: Partial<Dump>
     try {
       parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<Dump>

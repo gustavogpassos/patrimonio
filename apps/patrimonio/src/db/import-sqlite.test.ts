@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { importDatabase } from './backup'
 import { importSqlite } from './import-sqlite'
 import { migrate } from './migrate'
 import { closePostgres, openPostgres } from './postgres'
@@ -138,30 +139,7 @@ if (!databaseUrl) {
     })
 
     test('aplica as migrações pendentes de um sqlite antigo antes de importar', async () => {
-      mkdirSync(dir, { recursive: true })
-      const path = join(dir, `old-${Date.now()}.db`)
-      const migrations = join(import.meta.dir, 'migrations')
-
-      const old = new Database(path, { create: true })
-      old.exec(
-        'CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL)',
-      )
-      for (const [version, file] of [
-        [1, '001_init.sql'],
-        [2, '002_manutencao_regular.sql'],
-      ] as const) {
-        old.exec(readFileSync(join(migrations, file), 'utf8'))
-        old
-          .query(`INSERT INTO schema_migrations VALUES (?, 'old', '2026-01-01 00:00:00')`)
-          .run(version)
-      }
-      old
-        .query(
-          `INSERT INTO setores (id, nome, descricao, ativo, created_at, updated_at)
-           VALUES (5, 'Recepção', NULL, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
-        )
-        .run()
-      old.close()
+      const path = makeOldSqlite(5, 'Recepção')
 
       const pg = await resetPostgres(databaseUrl)
       const counts = await importSqlite(path, databaseUrl)
@@ -171,4 +149,57 @@ if (!databaseUrl) {
       expect((rows as Array<{ name: string }>)[0]?.name).toBe('Recepção')
     })
   })
+
+  describe('restaurar pela interface (importDatabase) no Postgres', () => {
+    test('um .db da instalação avulsa substitui os dados atuais', async () => {
+      const pg = await resetPostgres(databaseUrl)
+      await pg`INSERT INTO sectors (id, name, active, created_at, updated_at) VALUES (1, 'Antigo', 1, '2026-01-01', '2026-01-01')`
+
+      await importDatabase(readFileSync(makeOldSqlite(8, 'Sala 8')))
+
+      const rows = await pg`SELECT id, name FROM sectors ORDER BY id`
+      expect(rows.map((r: { id: unknown; name: string }) => [Number(r.id), r.name])).toEqual([[8, 'Sala 8']])
+    })
+
+    test('recusa um SQLite que não é do patrimônio e não apaga nada', async () => {
+      const pg = await resetPostgres(databaseUrl)
+      await pg`INSERT INTO sectors (id, name, active, created_at, updated_at) VALUES (1, 'Fica', 1, '2026-01-01', '2026-01-01')`
+      mkdirSync(dir, { recursive: true })
+      const path = join(dir, `other-${Date.now()}.db`)
+      const other = new Database(path, { create: true })
+      other.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY)')
+      other.close()
+
+      await expect(importDatabase(readFileSync(path))).rejects.toThrow('Arquivo não é um banco do Patrimônio.')
+      const rows = await pg`SELECT name FROM sectors`
+      expect(rows.map((r: { name: string }) => r.name)).toEqual(['Fica'])
+    })
+  })
+}
+
+// A database as the standalone install left it before the English schema: migrations 1 and 2 only.
+function makeOldSqlite(sectorId: number, sectorName: string): string {
+  const dir = join(process.cwd(), 'data', 'import-sqlite-test')
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, `old-${sectorId}-${Date.now()}.db`)
+  const migrations = join(import.meta.dir, 'migrations')
+  const old = new Database(path, { create: true })
+  old.exec(
+    'CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL)',
+  )
+  for (const [version, file] of [
+    [1, '001_init.sql'],
+    [2, '002_manutencao_regular.sql'],
+  ] as const) {
+    old.exec(readFileSync(join(migrations, file), 'utf8'))
+    old.query(`INSERT INTO schema_migrations VALUES (?, 'old', '2026-01-01 00:00:00')`).run(version)
+  }
+  old
+    .query(
+      `INSERT INTO setores (id, nome, descricao, ativo, created_at, updated_at)
+       VALUES (?, ?, NULL, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
+    )
+    .run(sectorId, sectorName)
+  old.close()
+  return path
 }

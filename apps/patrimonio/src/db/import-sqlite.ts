@@ -62,9 +62,12 @@ async function resetSequences(tx: SQL, table: (typeof IDENTITY_TABLES)[number]) 
 )`)
 }
 
+// replace: overwrite what the Postgres already has (restore from the interface).
+// Without it the import runs only once, on a Postgres with no equipment.
 export async function importSqlite(
   sqlitePath: string,
   databaseUrl: string,
+  { replace = false }: { replace?: boolean } = {},
 ): Promise<{
   categories: number
   sectors: number
@@ -81,7 +84,7 @@ export async function importSqlite(
   const equipmentExisting = (Array.isArray(existing) ? existing[0] : existing) as {
     c: number
   }
-  if (equipmentExisting.c > 0) {
+  if (!replace && equipmentExisting.c > 0) {
     throw new Error('O Postgres já tem equipamento.')
   }
 
