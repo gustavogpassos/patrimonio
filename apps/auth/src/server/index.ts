@@ -1,6 +1,7 @@
 import type { SQL } from 'bun'
 import { bootstrapAdmin } from './db/bootstrap'
 import { openDatabase } from './db/schema'
+import { adminRoutes } from './http/admin-routes'
 import { sessionRoutes } from './http/session-routes'
 
 export type Deps = {
@@ -31,7 +32,7 @@ const json = (data: unknown, status = 200) => Response.json(data, { status })
 const fail = (code: string, status: number) => json({ error: code }, status)
 
 // Later tasks: add their routes here.
-const routes: Route[] = [{ method: 'GET', pattern: '/auth/api/health', handler: () => json({}) }, ...sessionRoutes]
+const routes: Route[] = [{ method: 'GET', pattern: '/auth/api/health', handler: () => json({}) }, ...sessionRoutes, ...adminRoutes]
 
 export function matchRoute(
   list: Route[],

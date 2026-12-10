@@ -14,7 +14,7 @@ import {
 
 const COOKIE = 'intranet_session'
 const cookie = (value: string, maxAge: number) => `${COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`
-const fail = (code: string, status: number) => Response.json({ error: code }, { status })
+export const fail = (code: string, status: number) => Response.json({ error: code }, { status })
 
 function tokenFrom(req: Request): string | null {
   for (const part of (req.headers.get('cookie') ?? '').split(';')) {
