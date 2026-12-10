@@ -1,0 +1,158 @@
+name: intranet
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      WIKI_DB_PASSWORD: ${WIKI_DB_PASSWORD}
+      PATRIMONIO_DB_PASSWORD: ${PATRIMONIO_DB_PASSWORD}
+      CHAMADOS_DB_PASSWORD: ${CHAMADOS_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - intranet
+
+  nginx:
+    image: nginx:1.28
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/intranet.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - intranet
+    depends_on:
+      auth:
+        condition: service_healthy
+
+  auth:
+    build:
+      context: ../apps/auth
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://auth:${AUTH_DB_PASSWORD}@postgres:5432/auth
+      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD}
+      PORT: "8790"
+    networks:
+      - intranet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:8790/auth/api/health'); if (!r.ok) process.exit(1)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  wiki:
+    build:
+      context: ../apps/wiki
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://wiki:${WIKI_DB_PASSWORD}@postgres:5432/wiki
+      AUTH_URL: http://auth:8790
+      PORT: "8789"
+    networks:
+      - intranet
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:8789/wiki/api/health'); if (!r.ok) process.exit(1)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  chamados:
+    build:
+      context: ../apps/chamados
+      dockerfile: Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: chamados
+      PGPASSWORD: ${CHAMADOS_DB_PASSWORD}
+      PGDATABASE: chamados
+      SESSION_SECRET: ${SESSION_SECRET}
+      PATRIMONIO_URL: http://patrimonio:8787
+      PORT: "8788"
+    networks:
+      - intranet
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+      patrimonio:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:8788/chamados/api/health'); if (!r.ok) process.exit(1)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  patrimonio:
+    build:
+      context: ../apps/patrimonio
+      dockerfile: Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: patrimonio
+      PGPASSWORD: ${PATRIMONIO_DB_PASSWORD}
+      PGDATABASE: patrimonio
+      SESSION_SECRET: ${SESSION_SECRET}
+      PORT: "8787"
+    networks:
+      - intranet
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:8787/patrimonio/api/health'); if (!r.ok) process.exit(1)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+networks:
+  intranet:
+
+volumes:
+  pgdata:
