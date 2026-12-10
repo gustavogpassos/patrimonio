@@ -15,6 +15,8 @@ REPO_URL="https://github.com/gustavogpassos/patrimonio.git"
 BRANCH="main"
 # Questions are read from the terminal, because under `curl | bash` stdin is the script.
 TTY="${INTRANET_TTY:-/dev/tty}"
+OS_RELEASE="${INTRANET_OS_RELEASE:-/etc/os-release}"
+APT_DIR="${INTRANET_APT_DIR:-/etc/apt}"
 
 # Opened once on fd 3 and shared by every question, including deploy/setup.sh's.
 open_tty() { { : <&3; } 2>/dev/null || exec 3<"$TTY"; }
@@ -77,17 +79,53 @@ install_packages() {
   fi
 }
 
+# "<ubuntu|debian> <codename>" of the release this distro is built on (Linux Mint -> Ubuntu,
+# LMDE -> Debian). get.docker.com misreads derivatives: on Mint it set up Debian's
+# repository and apt refused the packages.
+docker_apt_repo() {
+  (
+    # shellcheck disable=SC1090
+    . "$OS_RELEASE"
+    if [[ "${ID:-}" == ubuntu || " ${ID_LIKE:-} " == *" ubuntu "* ]]; then
+      printf 'ubuntu %s\n' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+    elif [[ "${ID:-}" == debian || " ${ID_LIKE:-} " == *" debian "* ]]; then
+      printf 'debian %s\n' "${DEBIAN_CODENAME:-${VERSION_CODENAME:-}}"
+    fi
+  )
+}
+
+install_docker() {
+  local repo=""
+  if command -v apt-get >/dev/null 2>&1 && [[ -r "$OS_RELEASE" ]]; then
+    repo="$(docker_apt_repo)"
+  fi
+  if [[ ! "$repo" =~ ^(ubuntu|debian)\ [a-z]+$ ]]; then
+    curl -fsSL https://get.docker.com | sh
+    return
+  fi
+  # Docker's apt repository, as its docs describe for Ubuntu, Debian and their derivatives.
+  local base="${repo% *}" codename="${repo#* }" key="$APT_DIR/keyrings/docker.asc"
+  install -m 0755 -d "$APT_DIR/keyrings" "$APT_DIR/sources.list.d"
+  curl -fsSL "https://download.docker.com/linux/$base/gpg" -o "$key"
+  chmod a+r "$key"
+  printf 'deb [arch=%s signed-by=%s] https://download.docker.com/linux/%s %s stable\n' \
+    "$(dpkg --print-architecture)" "$key" "$base" "$codename" >"$APT_DIR/sources.list.d/docker.list"
+  apt-get update
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+    || die "o apt não instalou o Docker. Se a máquina tem docker.io, containerd, runc ou podman-docker da distribuição, remova-os (sudo apt-get remove docker.io docker-compose podman-docker containerd runc) e rode de novo."
+}
+
 ensure_docker() {
   docker compose version >/dev/null 2>&1 && return 0
   printf 'O Docker (com o plugin compose) não está instalado. A intranet roda nele.\n' >&2
-  printf 'Instalar agora pelo script oficial (https://get.docker.com)? [s/N] ' >&2
+  printf 'Instalar agora pelo repositório oficial da Docker? [s/N] ' >&2
   local answer=""
   open_tty
   read -r answer <&3 || true
   [[ "$answer" =~ ^[sS] ]] || die "instalação cancelada: o Docker é necessário."
   command -v curl >/dev/null 2>&1 || install_packages curl
   log "Instalando o Docker"
-  curl -fsSL https://get.docker.com | sh
+  install_docker
   systemctl enable --now docker >/dev/null 2>&1 || true
   docker compose version >/dev/null 2>&1 || die "o Docker não ficou disponível depois da instalação."
 }

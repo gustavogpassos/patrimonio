@@ -142,7 +142,7 @@ Instalação, numa máquina Linux:
 curl -fsSL https://raw.githubusercontent.com/gustavogpassos/patrimonio/main/install.sh | sudo bash
 ```
 
-O `install.sh` confere se o Docker (com o plugin compose) está instalado. Se não estiver, pergunta se pode instalar pelo script oficial (`get.docker.com`) e para se a resposta for não. Depois clona o repositório em `/opt/intranet` (`INTRANET_DIR` muda o lugar), roda `deploy/setup.sh` e sobe os serviços esperando o healthcheck de cada um. Atualizar é `sudo ./install.sh` dentro da instalação, que executa `deploy/update.sh`.
+O `install.sh` confere se o Docker (com o plugin compose) está instalado. Se não estiver, pergunta se pode instalar pelo repositório oficial da Docker e para se a resposta for não. Em Ubuntu, Debian e derivados (Linux Mint, LMDE) o repositório é o da distribuição base (`UBUNTU_CODENAME` ou `DEBIAN_CODENAME` do `/etc/os-release`); nos demais sistemas, o script `get.docker.com`. Depois clona o repositório em `/opt/intranet` (`INTRANET_DIR` muda o lugar), roda `deploy/setup.sh` e sobe os serviços esperando o healthcheck de cada um. Atualizar é `sudo ./install.sh` dentro da instalação, que executa `deploy/update.sh`.
 
 `deploy/setup.sh` pergunta o IP da rede e a senha do administrador do auth (`AUTH_ADMIN_PASSWORD`, mínimo de 8 caracteres). A senha de cada database e o `SESSION_SECRET` (usado entre patrimônio e chamados) são gerados e gravados em `deploy/.env`, modo `600`. O endereço do banco, dentro da rede, é o hostname `postgres`.
 
