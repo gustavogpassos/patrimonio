@@ -14,12 +14,13 @@ if [[ -z "$src" || ! -f "$src" ]]; then
 fi
 
 # The -wal file holds writes not yet merged into the .db; copy it along.
-stage="$(mktemp -d)"
+stage="$(mktemp -d -t import-XXXXXXXX)"
 trap 'rm -rf "$stage"' EXIT
 for suffix in "" -wal -shm; do
   [[ -f "${src}${suffix}" ]] && cp "${src}${suffix}" "$stage/patrimonio.db${suffix}"
 done
 
-dest="/tmp/import-$(date +%Y%m%d%H%M%S)"
+# Same unique name inside the container, so two runs never share a directory.
+dest="/tmp/$(basename "$stage")"
 "${COMPOSE[@]}" cp "$stage" "patrimonio:$dest"
 "${COMPOSE[@]}" exec -T patrimonio bun src/db/import-sqlite.ts "$dest/patrimonio.db"

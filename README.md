@@ -10,4 +10,10 @@ bun install
 bun run dev
 ```
 
-A instalação é pela intranet (`deploy/`). Quem tem o patrimônio avulso instalado migra seguindo "Migrar uma instalação avulsa do patrimônio" em [`docs/intranet.md`](docs/intranet.md).
+Para instalar a intranet numa máquina Linux (o script oferece instalar o Docker se faltar):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gustavogpassos/patrimonio/main/install.sh | sudo bash
+```
+
+Para atualizar, `sudo ./install.sh` dentro da instalação (`/opt/intranet`). Quem tem o patrimônio avulso instalado migra seguindo "Migrar uma instalação avulsa do patrimônio" em [`docs/intranet.md`](docs/intranet.md).

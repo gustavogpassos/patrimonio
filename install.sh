@@ -1,12 +1,26 @@
 #!/usr/bin/env bash
-# The standalone patrimônio install ended: the system now runs inside the intranet
-# (deploy/, Docker Compose). This file stays at the historical URL to guide old installs.
+# Installs or updates the intranet (auth, patrimônio, chamados, wiki) with Docker Compose.
 #
-# The old updater (`sudo ./install.sh` of the standalone version) downloads this
-# version and then runs this file with PATRIMONIO_INNER=1 and PATRIMONIO_DIR=<clone>.
-# In that case the clone goes back to the commit it was running, so the service
-# keeps working, and the migration steps are printed. Nothing else is touched.
+# First time, on a Linux machine:
+#   curl -fsSL https://raw.githubusercontent.com/gustavogpassos/patrimonio/main/install.sh | sudo bash
+#
+# Update, inside the install directory:
+#   sudo ./install.sh
+#
+# The install goes to /opt/intranet (INTRANET_DIR overrides it). Docker is required;
+# when it is missing the script offers to install it and stops if the answer is no.
 set -euo pipefail
+
+REPO_URL="https://github.com/gustavogpassos/patrimonio.git"
+BRANCH="main"
+# Questions are read from the terminal, because under `curl | bash` stdin is the script.
+TTY="${INTRANET_TTY:-/dev/tty}"
+
+# Opened once on fd 3 and shared by every question, including deploy/setup.sh's.
+open_tty() { { : <&3; } 2>/dev/null || exec 3<"$TTY"; }
+
+log() { printf '==> %s\n' "$*"; }
+die() { printf 'Erro: %s\n' "$*" >&2; exit 1; }
 
 guide() {
   cat >&2 <<'MSG'
@@ -24,6 +38,10 @@ if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
 
+# The old standalone updater (`sudo ./install.sh` of that version) downloads this
+# version and then runs this file with PATRIMONIO_INNER=1 and PATRIMONIO_DIR=<clone>.
+# Put the clone back on the commit it was running, so the service keeps working,
+# and print the migration steps. Nothing else is touched.
 if [[ "${PATRIMONIO_INNER:-}" == 1 && -n "$root" && "${PATRIMONIO_DIR:-}" == "$root" ]]; then
   owner="$(stat -c '%U' "$root")"
   git_owner() {
@@ -47,5 +65,63 @@ if [[ "${PATRIMONIO_INNER:-}" == 1 && -n "$root" && "${PATRIMONIO_DIR:-}" == "$r
   exit 1
 fi
 
-guide
-exit 1
+[[ "$(id -u)" -eq 0 ]] || die "rode como root: sudo ./install.sh (ou curl ... | sudo bash)."
+
+install_packages() {
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -y && apt-get install -y ca-certificates "$@"
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y ca-certificates "$@"
+  else
+    die "não reconheci o gerenciador de pacotes. Instale $* e rode de novo."
+  fi
+}
+
+ensure_docker() {
+  docker compose version >/dev/null 2>&1 && return 0
+  printf 'O Docker (com o plugin compose) não está instalado. A intranet roda nele.\n' >&2
+  printf 'Instalar agora pelo script oficial (https://get.docker.com)? [s/N] ' >&2
+  local answer=""
+  open_tty
+  read -r answer <&3 || true
+  [[ "$answer" =~ ^[sS] ]] || die "instalação cancelada: o Docker é necessário."
+  command -v curl >/dev/null 2>&1 || install_packages curl
+  log "Instalando o Docker"
+  curl -fsSL https://get.docker.com | sh
+  systemctl enable --now docker >/dev/null 2>&1 || true
+  docker compose version >/dev/null 2>&1 || die "o Docker não ficou disponível depois da instalação."
+}
+
+ensure_docker
+
+if [[ -n "$root" && -f "$root/deploy/compose.yml" ]]; then
+  dir="$root"
+else
+  dir="${INTRANET_DIR:-/opt/intranet}"
+  if [[ ! -f "$dir/deploy/compose.yml" ]]; then
+    [[ ! -e "$dir" ]] || die "$dir já existe e não é uma instalação da intranet."
+    command -v git >/dev/null 2>&1 || install_packages git
+    log "Baixando o código em $dir"
+    git clone --branch "$BRANCH" "$REPO_URL" "$dir"
+  fi
+fi
+
+if [[ -f "$dir/deploy/.env" ]]; then
+  log "Atualizando a intranet em $dir"
+  exec bash "$dir/deploy/update.sh"
+fi
+
+log "Configurando a intranet em $dir"
+open_tty
+bash "$dir/deploy/setup.sh" <&3
+log "Subindo os serviços (a primeira vez demora alguns minutos)"
+docker compose -f "$dir/deploy/compose.yml" --env-file "$dir/deploy/.env" up -d --build --wait --wait-timeout 600
+
+ip="$(grep -m1 '^INTRANET_IP=' "$dir/deploy/.env" | cut -d= -f2-)"
+cat <<MSG
+
+Intranet no ar: http://${ip}/
+Entre com o usuário admin e a senha informada acima.
+Atualizar depois: sudo $dir/install.sh
+Importar um patrimônio da instalação avulsa: sudo bash $dir/deploy/import-patrimonio.sh <patrimonio.db>
+MSG

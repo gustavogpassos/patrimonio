@@ -30,8 +30,8 @@ PATH="$TMP/bin:$PATH" bash "$ROOT/deploy/import-patrimonio.sh" "$TMP/old/data/pa
 
 [[ "$(cat "$TMP/staged/patrimonio.db")" == db ]] || fail "db not staged"
 [[ "$(cat "$TMP/staged/patrimonio.db-wal")" == wal ]] || fail "wal not staged"
-grep -qE ' cp .* patrimonio:/tmp/import-[0-9]+$' "$TMP/calls" || fail "compose cp call missing: $(cat "$TMP/calls")"
-grep -qE ' exec -T patrimonio bun src/db/import-sqlite.ts /tmp/import-[0-9]+/patrimonio.db$' "$TMP/calls" || fail "compose exec call missing: $(cat "$TMP/calls")"
+grep -qE ' cp .* patrimonio:/tmp/import-[A-Za-z0-9]+$' "$TMP/calls" || fail "compose cp call missing: $(cat "$TMP/calls")"
+grep -qE ' exec -T patrimonio bun src/db/import-sqlite.ts /tmp/import-[A-Za-z0-9]+/patrimonio.db$' "$TMP/calls" || fail "compose exec call missing: $(cat "$TMP/calls")"
 [[ "$(cat "$TMP/old/data/patrimonio.db")" == db ]] || fail "source db changed"
 
 printf 'OK import-patrimonio.test.sh\n'

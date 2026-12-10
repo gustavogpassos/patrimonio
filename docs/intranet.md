@@ -16,7 +16,7 @@ Contratos entram depois, no prefixo `/contratos`. Não fazem parte desta entrega
 ## Árvore do repositório
 
 ```
-install.sh                      URL histórica da instalação avulsa; só orienta a migração
+install.sh                      instala e atualiza a intranet; trava o update da instalação avulsa antiga
 apps/patrimonio/                sistema de patrimônio (Bun, React, prefixo /patrimonio)
 apps/chamados/                  sistema de chamados (Bun, React, prefixo /chamados)
 apps/wiki/                      wiki (Bun, React, prefixo /wiki)
@@ -112,10 +112,10 @@ Importação, uma vez, do SQLite para o Postgres (`bun src/db/import-sqlite.ts <
 
 A instalação avulsa (systemd, porta 8787, SQLite) não recebe mais atualizações. Rodar o `sudo ./install.sh` antigo nela interrompe a atualização e devolve o código à versão que estava rodando, sem tocar no serviço nem no banco. Para levar os dados para a intranet:
 
-1. Na máquina da intranet, num diretório próprio (não no clone da instalação avulsa), clone o repositório, rode `bash deploy/setup.sh` e suba: `docker compose -f deploy/compose.yml --env-file deploy/.env up -d --build`.
+1. Na máquina da intranet, instale a intranet com o `curl ... | sudo bash` da seção Operação. Ela fica em `/opt/intranet`, separada do clone da instalação avulsa.
 2. Na máquina antiga, pare o serviço para que nenhuma gravação fique de fora: `sudo systemctl stop patrimonio` (instalação sem `sudo`: `systemctl --user stop patrimonio`).
 3. O banco fica em `data/patrimonio.db` dentro da pasta da instalação: `/opt/patrimonio` quando instalado com `sudo`, `~/patrimonio` sem. Se a intranet roda em outra máquina, copie o arquivo e, se existir, o `patrimonio.db-wal` ao lado dele.
-4. Na máquina da intranet, na raiz do clone: `bash deploy/import-patrimonio.sh /caminho/do/patrimonio.db`. O comando mostra quantos registros entraram de cada tabela.
+4. Na máquina da intranet: `sudo bash /opt/intranet/deploy/import-patrimonio.sh /caminho/do/patrimonio.db`. O comando mostra quantos registros entraram de cada tabela.
 5. Confira em `http://IP/patrimonio/` com um usuário do setor TI.
 6. Na máquina antiga, desligue o serviço de vez: `sudo systemctl disable patrimonio`. O arquivo antigo fica como cópia.
 
@@ -136,6 +136,14 @@ Fora desta entrega: e-mail, cliente externo, SLA e base de conhecimento. A base 
 
 Um Docker Compose na máquina da intranet. Imagens com tag fixa no repositório, nunca `latest`.
 
+Instalação, numa máquina Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gustavogpassos/patrimonio/main/install.sh | sudo bash
+```
+
+O `install.sh` confere se o Docker (com o plugin compose) está instalado. Se não estiver, pergunta se pode instalar pelo script oficial (`get.docker.com`) e para se a resposta for não. Depois clona o repositório em `/opt/intranet` (`INTRANET_DIR` muda o lugar), roda `deploy/setup.sh` e sobe os serviços esperando o healthcheck de cada um. Atualizar é `sudo ./install.sh` dentro da instalação, que executa `deploy/update.sh`.
+
 `deploy/setup.sh` pergunta o IP da rede e a senha do administrador do auth (`AUTH_ADMIN_PASSWORD`, mínimo de 8 caracteres). A senha de cada database e o `SESSION_SECRET` (usado entre patrimônio e chamados) são gerados e gravados em `deploy/.env`, modo `600`. O endereço do banco, dentro da rede, é o hostname `postgres`.
 
 Um volume de Postgres de desenvolvimento já existente não tem o database `auth`, porque `deploy/postgres/init.sh` só roda na criação do volume. Recrie o volume ou crie o usuário e o database à mão, com a mesma senha de `AUTH_DB_PASSWORD`:
@@ -145,11 +153,11 @@ CREATE USER auth WITH PASSWORD '<AUTH_DB_PASSWORD>';
 CREATE DATABASE auth OWNER auth;
 ```
 
-`deploy/update.sh` faz `git pull` na raiz, `pg_dump` de cada database (ficam as cinco cópias mais recentes em `deploy/backups/`), sobe de novo e aplica as migrações pendentes. O `.env` e o volume do Postgres permanecem. Se a migração falha, o script para e indica o dump. Não restaura sozinho.
+`deploy/update.sh` faz `git pull` na raiz, `pg_dump` de cada database (ficam as cinco cópias mais recentes em `deploy/backups/`), reconstrói as imagens, sobe de novo e aplica as migrações pendentes. O `.env` e o volume do Postgres permanecem. Se a migração falha, o script para e indica o dump. Não restaura sozinho.
 
 Ordem de subida: Postgres, auth, patrimônio, wiki e chamados, nginx. Cada serviço tem healthcheck na rota `/api/health` do seu prefixo.
 
-Quando o repositório for renomeado, atualizar a URL do `docs/intranet.md` na mensagem do `install.sh` da raiz.
+Quando o repositório for renomeado, atualizar `REPO_URL` e a URL do `docs/intranet.md` no `install.sh` da raiz, e a URL do `curl` acima.
 
 ## Fora desta entrega
 

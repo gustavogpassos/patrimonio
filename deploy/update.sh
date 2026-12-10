@@ -37,7 +37,7 @@ fail() {
   exit 1
 }
 
-if ! "${COMPOSE[@]}" up -d; then
+if ! "${COMPOSE[@]}" up -d --build; then
   fail
 fi
 
