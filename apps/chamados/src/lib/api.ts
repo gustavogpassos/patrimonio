@@ -12,6 +12,7 @@ export type Comment = {
   id: number
   ticket_id: number
   author: string
+  authorName: string | null
   body: string
   created_at: string
 }
@@ -26,6 +27,7 @@ export type Ticket = {
   priority: TicketPriority
   assignee: string | null
   author: string
+  authorName: string | null
   created_at: string
   asset_tag: string | null
   maintenance_type: MaintenanceType | null
@@ -67,15 +69,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
   if (!res.ok) {
     if (res.status === 401 && typeof window !== 'undefined') {
-      let next = '/'
       const { pathname, search } = window.location
-      if (pathname.startsWith(BASE_PATH)) {
-        const rest = pathname.slice(BASE_PATH.length)
-        next = (rest.length === 0 ? '/' : rest) + search
-      }
-      window.location.assign(
-        `${BASE_PATH}/api/auth/login?next=${encodeURIComponent(next)}`,
-      )
+      window.location.assign(`/auth/entrar?next=${encodeURIComponent(pathname + search)}`)
       throw new Error('Não autorizado.')
     }
     const message = await res.text()

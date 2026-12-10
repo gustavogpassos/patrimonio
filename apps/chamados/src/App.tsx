@@ -229,7 +229,7 @@ function TicketDetail({
         </div>
         <div>
           <dt className="text-zinc-500">Autor</dt>
-          <dd className="mt-0.5 text-zinc-900">{ticket.author}</dd>
+          <dd className="mt-0.5 text-zinc-900">{ticket.authorName ?? ticket.author}</dd>
         </div>
         <div>
           <dt className="text-zinc-500">Aberto em</dt>
@@ -322,7 +322,7 @@ function TicketDetail({
             {ticket.comments.map((item) => (
               <li key={item.id}>
                 <p className="text-sm text-zinc-500">
-                  {item.author} · {formatWhen(item.created_at)}
+                  {item.authorName ?? item.author} · {formatWhen(item.created_at)}
                 </p>
                 <p className="mt-0.5 text-sm leading-6 text-zinc-900 whitespace-pre-wrap">
                   {item.body}
@@ -756,7 +756,7 @@ function ChamadosPage() {
       `ch-${ticket.id}`,
       ticket.title,
       ticket.description,
-      ticket.author,
+      ticket.authorName ?? ticket.author,
       ticket.assignee ?? '',
       ticket.asset_tag ?? '',
       ticket.problem ?? '',
@@ -920,7 +920,7 @@ function ChamadosPage() {
                       {priorityLabel(ticket.priority)}
                     </Badge>
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{ticket.author}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{ticket.authorName ?? ticket.author}</td>
                   <td className="px-3 py-2 whitespace-nowrap text-zinc-600">
                     {formatWhen(ticket.created_at)}
                   </td>
@@ -964,6 +964,17 @@ function ChamadosPage() {
   )
 }
 
+declare module 'react' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace JSX {
+    interface IntrinsicElements {
+      'intranet-barra': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement>, HTMLElement> & {
+        app: string
+      }
+    }
+  }
+}
+
 function navClass({ isActive }: { isActive: boolean }): string {
   return `rounded-lg px-3 py-2 text-sm font-medium ${
     isActive ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
@@ -971,17 +982,10 @@ function navClass({ isActive }: { isActive: boolean }): string {
 }
 
 function AppShell() {
-  function onLogout() {
-    // POST only: a GET logout could be triggered by any site (top-level navigation)
-    const form = document.createElement('form')
-    form.method = 'post'
-    form.action = `${BASE_PATH}/api/auth/logout`
-    document.body.append(form)
-    form.submit()
-  }
-
   return (
-    <div className="min-h-svh md:grid md:grid-cols-[13.5rem_1fr]">
+    <div>
+      <intranet-barra app="chamados" />
+      <div className="md:grid md:grid-cols-[13.5rem_1fr]">
       <aside className="border-b border-zinc-200 bg-white md:border-r md:border-b-0">
         <div className="flex flex-wrap items-center gap-3 px-4 py-4 md:block">
           <p className="text-sm font-semibold tracking-tight text-zinc-950">Chamados</p>
@@ -993,17 +997,11 @@ function AppShell() {
               Setores
             </NavLink>
           </nav>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="inline-flex h-9 items-center rounded-lg border border-zinc-300 px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-100 md:mt-6"
-          >
-            Sair
-          </button>
         </div>
       </aside>
       <div>
         <Outlet />
+      </div>
       </div>
     </div>
   )

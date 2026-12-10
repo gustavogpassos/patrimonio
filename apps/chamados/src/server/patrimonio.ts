@@ -7,7 +7,7 @@ export type PatrimonioEquipment = {
   status: string
 }
 
-type Caller = { sub: string }
+type Caller = { id: string }
 
 export class PatrimonioError extends Error {
   status: number
@@ -27,7 +27,7 @@ function patrimonioOrigin(): string {
 
 function lookupAuthorization(caller: Caller): string {
   const now = Math.floor(Date.now() / 1000)
-  return `Bearer ${sealEquipmentLookup(caller.sub, now)}`
+  return `Bearer ${sealEquipmentLookup(caller.id, now)}`
 }
 
 async function call(caller: Caller, path: string): Promise<Response> {

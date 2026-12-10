@@ -4,7 +4,7 @@ import { getPostgres, usesPostgres } from './postgres'
 import { getSqlite } from './sqlite'
 
 const TICKET_COLUMNS =
-  'id, title, description, state, priority, assignee, author, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id'
+  'id, title, description, state, priority, assignee, author, author_name, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id'
 
 export const TICKET_STATES = [
   'aberto',
@@ -22,6 +22,7 @@ export type CommentRow = {
   id: number
   ticket_id: number
   author: string
+  authorName: string | null
   body: string
   created_at: string
 }
@@ -34,6 +35,7 @@ export type TicketRow = {
   priority: TicketPriority
   assignee: string | null
   author: string
+  authorName: string | null
   created_at: string
   asset_tag: string | null
   maintenance_type: MaintenanceType | null
@@ -60,6 +62,7 @@ function mapTicket(row: Record<string, unknown>): TicketRow {
     priority: String(row.priority) as TicketPriority,
     assignee: row.assignee == null ? null : String(row.assignee),
     author: String(row.author),
+    authorName: row.author_name == null ? null : String(row.author_name),
     created_at: String(row.created_at),
     asset_tag: row.asset_tag == null ? null : String(row.asset_tag),
     maintenance_type:
@@ -81,6 +84,7 @@ function mapComment(row: Record<string, unknown>): CommentRow {
     id: Number(row.id),
     ticket_id: Number(row.ticket_id),
     author: String(row.author),
+    authorName: row.author_name == null ? null : String(row.author_name),
     body: String(row.body),
     created_at: String(row.created_at),
   }
@@ -97,7 +101,7 @@ function commentsForTicketsSqlite(
   }
   const placeholders = ticketIds.map(() => '?').join(', ')
   const stmt = connection.prepare(
-    `SELECT id, ticket_id, author, body, created_at FROM comments WHERE ticket_id IN (${placeholders}) ORDER BY id ASC`,
+    `SELECT id, ticket_id, author, author_name, body, created_at FROM comments WHERE ticket_id IN (${placeholders}) ORDER BY id ASC`,
   )
   const rows = stmt.all(...ticketIds) as Record<string, unknown>[]
   for (const row of rows) {
@@ -114,7 +118,7 @@ function commentsForTicketSqlite(
   ticketId: number,
 ): CommentRow[] {
   const stmt = connection.prepare(
-    'SELECT id, ticket_id, author, body, created_at FROM comments WHERE ticket_id = ? ORDER BY id ASC',
+    'SELECT id, ticket_id, author, author_name, body, created_at FROM comments WHERE ticket_id = ? ORDER BY id ASC',
   )
   return (stmt.all(ticketId) as Record<string, unknown>[]).map(mapComment)
 }
@@ -125,6 +129,7 @@ export async function createTicket(
     description: string
     priority: TicketPriority
     author: string
+    authorName: string
     state?: TicketState
     sector: string
     sectorId: number
@@ -136,14 +141,14 @@ export async function createTicket(
     const sql = getPostgres()
     const rows = await sql`
       INSERT INTO tickets (
-        title, description, state, priority, assignee, author, created_at,
+        title, description, state, priority, assignee, author, author_name, created_at,
         asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
       )
       VALUES (
-        ${input.title}, ${input.description}, ${state}, ${input.priority}, NULL, ${input.author}, ${createdAt},
+        ${input.title}, ${input.description}, ${state}, ${input.priority}, NULL, ${input.author}, ${input.authorName}, ${createdAt},
         ${input.assetTag}, ${input.maintenanceType}, ${input.openedOn}, ${input.problem}, ${input.costCents}, ${input.serviceProvider}, ${input.sector}, ${input.sectorId}
       )
-      RETURNING id, title, description, state, priority, assignee, author, created_at,
+      RETURNING id, title, description, state, priority, assignee, author, author_name, created_at,
         asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
     `
     const row = Array.isArray(rows) ? rows[0] : rows
@@ -154,10 +159,10 @@ export async function createTicket(
   const connection = getSqlite()
   const stmt = connection.prepare(`
     INSERT INTO tickets (
-      title, description, state, priority, assignee, author, created_at,
+      title, description, state, priority, assignee, author, author_name, created_at,
       asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
     )
-    VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
   const result = stmt.run(
     input.title,
@@ -165,6 +170,7 @@ export async function createTicket(
     state,
     input.priority,
     input.author,
+    input.authorName,
     createdAt,
     input.assetTag,
     input.maintenanceType,
@@ -189,13 +195,13 @@ export async function listTickets(
     const sql = getPostgres()
     const rows = authorFilter
       ? await sql`
-          SELECT id, title, description, state, priority, assignee, author, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
+          SELECT id, title, description, state, priority, assignee, author, author_name, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
           FROM tickets
           WHERE author = ${authorFilter}
           ORDER BY id ASC
         `
       : await sql`
-          SELECT id, title, description, state, priority, assignee, author, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
+          SELECT id, title, description, state, priority, assignee, author, author_name, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
           FROM tickets
           ORDER BY id ASC
         `
@@ -209,7 +215,7 @@ export async function listTickets(
     for (const id of idSet) commentsByTicket.set(id, [])
     if (idSet.size > 0) {
       const commentRows = await sql`
-        SELECT id, ticket_id, author, body, created_at
+        SELECT id, ticket_id, author, author_name, body, created_at
         FROM comments
         ORDER BY id ASC
       `
@@ -234,12 +240,12 @@ export async function listTickets(
   const rows = authorFilter
     ? (connection
         .prepare(
-          'SELECT id, title, description, state, priority, assignee, author, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id FROM tickets WHERE author = ? ORDER BY id ASC',
+          'SELECT id, title, description, state, priority, assignee, author, author_name, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id FROM tickets WHERE author = ? ORDER BY id ASC',
         )
         .all(authorFilter) as Record<string, unknown>[])
     : (connection
         .prepare(
-          'SELECT id, title, description, state, priority, assignee, author, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id FROM tickets ORDER BY id ASC',
+          'SELECT id, title, description, state, priority, assignee, author, author_name, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id FROM tickets ORDER BY id ASC',
         )
         .all() as Record<string, unknown>[])
   const tickets = rows.map(mapTicket)
@@ -257,7 +263,7 @@ export async function getTicketById(id: number): Promise<TicketRow | null> {
   if (usePostgres()) {
     const sql = getPostgres()
     const rows = await sql`
-      SELECT id, title, description, state, priority, assignee, author, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
+      SELECT id, title, description, state, priority, assignee, author, author_name, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id
       FROM tickets
       WHERE id = ${id}
     `
@@ -269,7 +275,7 @@ export async function getTicketById(id: number): Promise<TicketRow | null> {
   const connection = getSqlite()
   const row = connection
     .prepare(
-      'SELECT id, title, description, state, priority, assignee, author, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id FROM tickets WHERE id = ?',
+      'SELECT id, title, description, state, priority, assignee, author, author_name, created_at, asset_tag, maintenance_type, opened_on, problem, cost_cents, service_provider, sector, sector_id FROM tickets WHERE id = ?',
     )
     .get(id) as Record<string, unknown> | null
   if (!row) return null
@@ -297,7 +303,7 @@ export async function updateTicket(
     const updated = await getTicketById(id)
     if (!updated) return null
     const commentRows = await sql`
-      SELECT id, ticket_id, author, body, created_at
+      SELECT id, ticket_id, author, author_name, body, created_at
       FROM comments
       WHERE ticket_id = ${id}
       ORDER BY id ASC
@@ -323,6 +329,7 @@ export async function updateTicket(
 export async function addComment(
   ticketId: number,
   author: string,
+  authorName: string,
   body: string,
 ): Promise<CommentRow | null> {
   if (!(await getTicketById(ticketId))) return null
@@ -331,9 +338,9 @@ export async function addComment(
   if (usePostgres()) {
     const sql = getPostgres()
     const rows = await sql`
-      INSERT INTO comments (ticket_id, author, body, created_at)
-      VALUES (${ticketId}, ${author}, ${body}, ${createdAt})
-      RETURNING id, ticket_id, author, body, created_at
+      INSERT INTO comments (ticket_id, author, author_name, body, created_at)
+      VALUES (${ticketId}, ${author}, ${authorName}, ${body}, ${createdAt})
+      RETURNING id, ticket_id, author, author_name, body, created_at
     `
     const row = Array.isArray(rows) ? rows[0] : rows
     return mapComment(row as Record<string, unknown>)
@@ -342,13 +349,13 @@ export async function addComment(
   const connection = getSqlite()
   const result = connection
     .prepare(
-      'INSERT INTO comments (ticket_id, author, body, created_at) VALUES (?, ?, ?, ?)',
+      'INSERT INTO comments (ticket_id, author, author_name, body, created_at) VALUES (?, ?, ?, ?, ?)',
     )
-    .run(ticketId, author, body, createdAt)
+    .run(ticketId, author, authorName, body, createdAt)
   const id = Number(result.lastInsertRowid)
   const row = connection
     .prepare(
-      'SELECT id, ticket_id, author, body, created_at FROM comments WHERE id = ?',
+      'SELECT id, ticket_id, author, author_name, body, created_at FROM comments WHERE id = ?',
     )
     .get(id) as Record<string, unknown>
   return mapComment(row)

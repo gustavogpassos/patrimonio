@@ -26,28 +26,10 @@ import {
 } from '@/server/db/tickets'
 import { openPostgres, usesPostgres } from '@/server/db/postgres'
 import { getSqlite } from '@/server/db/sqlite'
-import {
-  AUTHENTIK_LOGOUT_PATH,
-  auxCookie,
-  authorizationUrl,
-  oauthEndpoint,
-  clearAuxCookie,
-  createPkce,
-  logoutCookies,
-  hasGroup,
-  open,
-  randomState,
-  readIdToken,
-  safeNext,
-  seal,
-  sessionCookie,
-  sessionSecretValid,
-  verifyIdToken,
-} from '@/server/session'
+import { actorFromHeaders, type Actor } from '@/server/actor'
+import { hasGroup } from '@/server/session'
 
 const PORT = Number(process.env.PORT ?? 8788)
-const DEFAULT_AUTHENTIK_ISSUER =
-  'http://authentik:9000/authentik/application/o/chamados/'
 const DIST = join(process.cwd(), 'dist')
 
 if (usesPostgres()) {
@@ -72,154 +54,6 @@ async function parseJson<T>(req: Request): Promise<T> {
   return (await req.json()) as T
 }
 
-function cookieValue(cookieHeader: string | null, name: string): string | undefined {
-  if (!cookieHeader) return undefined
-  for (const part of cookieHeader.split(';')) {
-    const trimmed = part.trim()
-    const eq = trimmed.indexOf('=')
-    if (eq === -1) continue
-    const key = trimmed.slice(0, eq)
-    if (key === name) return trimmed.slice(eq + 1)
-  }
-  return undefined
-}
-
-function loginConfigMissing(): boolean {
-  return (
-    !process.env.INTRANET_IP ||
-    !process.env.AUTHENTIK_BROWSER_URL ||
-    !process.env.CHAMADOS_OIDC_SECRET ||
-    !sessionSecretValid()
-  )
-}
-
-async function handleAuth(req: Request, url: URL): Promise<Response | null> {
-  const path = url.pathname
-  const method = req.method
-
-  if (path === '/api/auth/login' && method === 'GET') {
-    if (loginConfigMissing()) {
-      return new Response('Configuração de login ausente.', { status: 500 })
-    }
-    const pkce = createPkce()
-    const state = randomState()
-    const intranetIp = process.env.INTRANET_IP!
-    const issuer = process.env.AUTHENTIK_ISSUER ?? DEFAULT_AUTHENTIK_ISSUER
-    const browserOrigin = new URL(process.env.AUTHENTIK_BROWSER_URL!).origin
-    const redirectUri = `http://${intranetIp}/chamados/api/auth/callback`
-    const next = safeNext(url.searchParams.get('next') ?? '/')
-    const location = authorizationUrl({
-      issuer,
-      browserOrigin,
-      redirectUri,
-      state,
-      codeChallenge: pkce.challenge,
-    })
-    const headers = new Headers({ Location: location })
-    headers.append('Set-Cookie', auxCookie('chamados_next', next))
-    headers.append('Set-Cookie', auxCookie('chamados_pkce', pkce.verifier))
-    headers.append('Set-Cookie', auxCookie('chamados_state', state))
-    return new Response(null, { status: 302, headers })
-  }
-
-  if (path === '/api/auth/callback' && method === 'GET') {
-    if (loginConfigMissing()) {
-      return new Response('Configuração de login ausente.', { status: 500 })
-    }
-    const cookies = req.headers.get('cookie')
-    const savedState = cookieValue(cookies, 'chamados_state')
-    const verifier = cookieValue(cookies, 'chamados_pkce')
-    const nextRaw = cookieValue(cookies, 'chamados_next')
-    const queryState = url.searchParams.get('state')
-    const code = url.searchParams.get('code')
-    if (
-      !queryState ||
-      !code ||
-      !savedState ||
-      !verifier ||
-      queryState !== savedState
-    ) {
-      return new Response('Login inválido.', { status: 400 })
-    }
-    const intranetIp = process.env.INTRANET_IP!
-    const issuer = process.env.AUTHENTIK_ISSUER ?? DEFAULT_AUTHENTIK_ISSUER
-    const redirectUri = `http://${intranetIp}/chamados/api/auth/callback`
-    const tokenUrl = oauthEndpoint(issuer, 'token')
-    const body = new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: redirectUri,
-      client_id: 'chamados',
-      client_secret: process.env.CHAMADOS_OIDC_SECRET!,
-      code_verifier: verifier,
-    })
-    let tokenRes: Response
-    try {
-      tokenRes = await fetch(tokenUrl.toString(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-      })
-    } catch {
-      return new Response('Não foi possível concluir o login.', { status: 502 })
-    }
-    if (!tokenRes.ok) {
-      return new Response('Não foi possível concluir o login.', { status: 502 })
-    }
-    let tokenJson: { id_token?: unknown }
-    try {
-      tokenJson = (await tokenRes.json()) as { id_token?: unknown }
-    } catch {
-      return new Response('Não foi possível concluir o login.', { status: 502 })
-    }
-    if (typeof tokenJson.id_token !== 'string') {
-      return new Response('Não foi possível concluir o login.', { status: 502 })
-    }
-    const now = Math.floor(Date.now() / 1000)
-    const verified = await verifyIdToken(tokenJson.id_token, {
-      issuer,
-      clientId: 'chamados',
-      now,
-    })
-    const claims = verified ? readIdToken(tokenJson.id_token) : null
-    if (!claims) {
-      return new Response('Não foi possível concluir o login.', { status: 502 })
-    }
-    let token: string
-    try {
-      token = seal(claims.groups, claims.sub, claims.email, now)
-    } catch {
-      return new Response('Configuração de login ausente.', { status: 500 })
-    }
-    const next = safeNext(nextRaw ?? '/')
-    const headers = new Headers({
-      Location: `${BASE_PATH}${next}`,
-    })
-    headers.append('Set-Cookie', sessionCookie(token))
-    headers.append('Set-Cookie', clearAuxCookie('chamados_next'))
-    headers.append('Set-Cookie', clearAuxCookie('chamados_pkce'))
-    headers.append('Set-Cookie', clearAuxCookie('chamados_state'))
-    return new Response(null, { status: 302, headers })
-  }
-
-  if (path === '/api/auth/logout' && method === 'POST') {
-    const headers = new Headers({ Location: AUTHENTIK_LOGOUT_PATH })
-    for (const cookie of logoutCookies()) headers.append('Set-Cookie', cookie)
-    return new Response(null, { status: 302, headers })
-  }
-
-  return null
-}
-
-function isAuthRoute(path: string): boolean {
-  return (
-    path === '/api/auth/login' ||
-    path === '/api/auth/callback' ||
-    path === '/api/auth/logout'
-  )
-}
-
-type Session = { groups: string[]; sub: string; email: string }
 
 function patrimonioFailure(err: unknown): Response | null {
   if (!(err instanceof PatrimonioError)) return null
@@ -258,7 +92,7 @@ function sectorBody(body: {
 async function handleApi(
   req: Request,
   url: URL,
-  session: Session,
+  actor: Actor,
 ): Promise<Response> {
   const path = url.pathname
   const method = req.method
@@ -310,7 +144,7 @@ async function handleApi(
     }
     if (maintenance.value.assetTag) {
       try {
-        const equipment = await findPatrimonioEquipment(session, maintenance.value.assetTag)
+        const equipment = await findPatrimonioEquipment(actor, maintenance.value.assetTag)
         if (!equipment) {
           return new Response('Equipamento não encontrado no patrimônio.', { status: 400 })
         }
@@ -325,7 +159,8 @@ async function handleApi(
       title,
       description,
       priority: priority as TicketPriority,
-      author: session.sub,
+      author: actor.id,
+      authorName: actor.name,
       state: body.alreadyFinished === true ? 'resolvido' : 'aberto',
       sector: sector.name,
       sectorId: sector.id,
@@ -338,7 +173,7 @@ async function handleApi(
     const query = url.searchParams.get('q')?.trim() ?? ''
     if (query.length < 2) return json({ items: [] })
     try {
-      const items = await searchPatrimonioEquipment(session, query)
+      const items = await searchPatrimonioEquipment(actor, query)
       return json({ items })
     } catch (err) {
       const failure = patrimonioFailure(err)
@@ -352,12 +187,12 @@ async function handleApi(
     const sectors = await listSectors(includeInactive)
     return json({
       sectors,
-      canManage: hasGroup(session.groups, 'chamados-atender'),
+      canManage: hasGroup(actor.groups, 'chamados-atender'),
     })
   }
 
   if (path === '/api/sectors' && method === 'POST') {
-    if (!hasGroup(session.groups, 'chamados-atender')) {
+    if (!hasGroup(actor.groups, 'chamados-atender')) {
       return new Response('Sem permissão para cadastrar setores.', { status: 403 })
     }
     const parsed = sectorBody(await parseJson(req))
@@ -375,7 +210,7 @@ async function handleApi(
   {
     const match = /^\/api\/sectors\/(\d+)$/.exec(path)
     if (match && (method === 'PATCH' || method === 'DELETE')) {
-      if (!hasGroup(session.groups, 'chamados-atender')) {
+      if (!hasGroup(actor.groups, 'chamados-atender')) {
         return new Response('Sem permissão para cadastrar setores.', { status: 403 })
       }
       const id = Number(match[1])
@@ -397,17 +232,17 @@ async function handleApi(
   }
 
   if (path === '/api/tickets' && method === 'GET') {
-    const canAttend = hasGroup(session.groups, 'chamados-atender')
+    const canAttend = hasGroup(actor.groups, 'chamados-atender')
     const tickets = canAttend
       ? await listTickets()
-      : await listTickets(session.sub)
+      : await listTickets(actor.id)
     return json({ tickets, canAttend })
   }
 
   {
     const match = /^\/api\/tickets\/(\d+)$/.exec(path)
     if (match && method === 'PATCH') {
-      if (!hasGroup(session.groups, 'chamados-atender')) {
+      if (!hasGroup(actor.groups, 'chamados-atender')) {
         return new Response('Sem permissão para atender.', { status: 403 })
       }
       const id = Number(match[1])
@@ -446,8 +281,8 @@ async function handleApi(
         return new Response('Chamado não encontrado.', { status: 404 })
       }
       if (
-        !hasGroup(session.groups, 'chamados-atender') &&
-        ticket.author !== session.sub
+        !hasGroup(actor.groups, 'chamados-atender') &&
+        ticket.author !== actor.id
       ) {
         return new Response('Chamado não encontrado.', { status: 404 })
       }
@@ -456,7 +291,7 @@ async function handleApi(
       if (!text) {
         return new Response('Comentário vazio.', { status: 400 })
       }
-      const comment = await addComment(id, session.sub, text)
+      const comment = await addComment(id, actor.id, actor.name, text)
       if (!comment) {
         return new Response('Chamado não encontrado.', { status: 404 })
       }
@@ -489,23 +324,14 @@ Bun.serve({
     url.pathname = stripped
 
     if (stripped.startsWith('/api/')) {
-      const authResponse = await handleAuth(req, url)
-      if (authResponse) return authResponse
+      if (stripped === '/api/health' && req.method === 'GET') return json({})
 
-      if (!isAuthRoute(url.pathname)) {
-        const sessionToken = cookieValue(
-          req.headers.get('cookie'),
-          'chamados_session',
-        )
-        const now = Math.floor(Date.now() / 1000)
-        const session = sessionToken ? open(sessionToken, now) : null
-        if (!session || !hasGroup(session.groups, 'chamados')) {
-          return new Response('Não autorizado.', { status: 401 })
-        }
-        return handleApi(req, url, session)
+      const actor = actorFromHeaders(req.headers)
+      if (!actor) return new Response('Não autorizado.', { status: 401 })
+      if (!hasGroup(actor.groups, 'chamados')) {
+        return new Response('Sem acesso.', { status: 403 })
       }
-
-      return new Response('Not Found', { status: 404 })
+      return handleApi(req, url, actor)
     }
 
     const staticResponse = await serveStatic(stripped)

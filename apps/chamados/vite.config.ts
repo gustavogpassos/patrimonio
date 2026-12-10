@@ -13,6 +13,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/auth': 'http://127.0.0.1:8790',
       '/chamados/api': {
         target: 'http://127.0.0.1:8788',
         changeOrigin: true,

@@ -3,7 +3,7 @@ import { createDecipheriv } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
-import { hasGroup, seal, sessionCookie } from '@/server/session'
+import { hasGroup } from '@/server/session'
 
 const TEST_SESSION_SECRET = Buffer.from(new Uint8Array(32).fill(7)).toString(
   'base64',
@@ -104,10 +104,14 @@ function startPatrimonioStub() {
   })
 }
 
-function authCookie(groups: string[], sub: string): string {
-  process.env.SESSION_SECRET = TEST_SESSION_SECRET
-  const now = Math.floor(Date.now() / 1000)
-  return sessionCookie(seal(groups, sub, `${sub}@test`, now)).split(';')[0] ?? ''
+// What nginx forwards after the auth service accepted the session.
+function authHeaders(groups: string[], id: string, name = id): Record<string, string> {
+  return {
+    'X-User-Id': id,
+    'X-User-Login': id,
+    'X-User-Name': encodeURIComponent(name),
+    'X-User-Groups': groups.join(','),
+  }
 }
 
 describe('tickets API', () => {
@@ -145,14 +149,14 @@ describe('tickets API', () => {
       throw new Error(`server did not start: ${err}`)
     }
 
-    const attend = authCookie(['chamados', 'chamados-atender'], 'carla')
+    const attend = authHeaders(['chamados', 'chamados-atender'], 'carla')
     for (const body of [
       { name: 'TI', description: '', active: true },
       { name: 'Arquivo', description: 'Inativo', active: false },
     ]) {
       const created = await fetch(`http://127.0.0.1:${port}/chamados/api/sectors`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: attend },
+        headers: { 'Content-Type': 'application/json', ...attend },
         body: JSON.stringify(body),
       })
       if (created.status !== 201) {
@@ -198,7 +202,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Impressora parada',
@@ -220,7 +224,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Sem setor',
@@ -235,7 +239,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Setor ruim',
@@ -251,7 +255,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Setor inativo',
@@ -266,7 +270,7 @@ describe('tickets API', () => {
 
   test('sectors are stored by chamados', async () => {
     const list = await fetch(`http://127.0.0.1:${port}/chamados/api/sectors`, {
-      headers: { Cookie: authCookie(['chamados'], 'ana') },
+      headers: { ...authHeaders(['chamados'], 'ana') },
     })
     expect(list.status).toBe(200)
     const listed = (await list.json()) as {
@@ -280,16 +284,16 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({ name: 'Financeiro', description: '', active: true }),
     })
     expect(denied.status).toBe(403)
 
-    const attend = authCookie(['chamados', 'chamados-atender'], 'carla')
+    const attend = authHeaders(['chamados', 'chamados-atender'], 'carla')
     const created = await fetch(`http://127.0.0.1:${port}/chamados/api/sectors`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: attend },
+      headers: { 'Content-Type': 'application/json', ...attend },
       body: JSON.stringify({
         name: 'Financeiro',
         description: 'Contas',
@@ -302,7 +306,7 @@ describe('tickets API', () => {
 
     const duplicate = await fetch(`http://127.0.0.1:${port}/chamados/api/sectors`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: attend },
+      headers: { 'Content-Type': 'application/json', ...attend },
       body: JSON.stringify({ name: 'financeiro', description: '', active: true }),
     })
     expect(duplicate.status).toBe(400)
@@ -310,7 +314,7 @@ describe('tickets API', () => {
 
     const ticket = await fetch(`http://127.0.0.1:${port}/chamados/api/tickets`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: attend },
+      headers: { 'Content-Type': 'application/json', ...attend },
       body: JSON.stringify({
         title: 'Setor com chamado',
         description: 'Não pode excluir',
@@ -322,7 +326,7 @@ describe('tickets API', () => {
 
     const blocked = await fetch(
       `http://127.0.0.1:${port}/chamados/api/sectors/${sector.id}`,
-      { method: 'DELETE', headers: { Cookie: attend } },
+      { method: 'DELETE', headers: { ...attend } },
     )
     expect(blocked.status).toBe(400)
     expect(await blocked.text()).toBe(
@@ -331,7 +335,7 @@ describe('tickets API', () => {
 
     const all = await fetch(
       `http://127.0.0.1:${port}/chamados/api/sectors?includeInactive=true`,
-      { headers: { Cookie: attend } },
+      { headers: { ...attend } },
     )
     const allBody = (await all.json()) as { canManage: boolean; sectors: { name: string }[] }
     expect(allBody.canManage).toBe(true)
@@ -343,7 +347,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Troca de teclado',
@@ -361,7 +365,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Monitor piscando',
@@ -379,7 +383,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Valor ruim',
@@ -400,7 +404,7 @@ describe('tickets API', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Cookie: authCookie(['chamados'], 'bruno'),
+          ...authHeaders(['chamados'], 'bruno'),
         },
         body: JSON.stringify({
           title: 'VPN',
@@ -414,7 +418,7 @@ describe('tickets API', () => {
 
     const anaList = await fetch(
       `http://127.0.0.1:${port}/chamados/api/tickets`,
-      { headers: { Cookie: authCookie(['chamados'], 'ana') } },
+      { headers: { ...authHeaders(['chamados'], 'ana') } },
     )
     const anaBody = (await anaList.json()) as {
       tickets: { author: string }[]
@@ -424,7 +428,7 @@ describe('tickets API', () => {
 
     const brunoList = await fetch(
       `http://127.0.0.1:${port}/chamados/api/tickets`,
-      { headers: { Cookie: authCookie(['chamados'], 'bruno') } },
+      { headers: { ...authHeaders(['chamados'], 'bruno') } },
     )
     const brunoBody = (await brunoList.json()) as {
       tickets: { author: string }[]
@@ -435,7 +439,7 @@ describe('tickets API', () => {
       `http://127.0.0.1:${port}/chamados/api/tickets`,
       {
         headers: {
-          Cookie: authCookie(['chamados', 'chamados-atender'], 'ana'),
+          ...authHeaders(['chamados', 'chamados-atender'], 'ana'),
         },
       },
     )
@@ -449,7 +453,7 @@ describe('tickets API', () => {
   test('PATCH state permissions', async () => {
     const listRes = await fetch(
       `http://127.0.0.1:${port}/chamados/api/tickets`,
-      { headers: { Cookie: authCookie(['chamados'], 'ana') } },
+      { headers: { ...authHeaders(['chamados'], 'ana') } },
     )
     const listBody = (await listRes.json()) as { tickets: { id: number }[] }
     const ticketId = listBody.tickets.find(() => true)?.id
@@ -461,7 +465,7 @@ describe('tickets API', () => {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Cookie: authCookie(['chamados'], 'ana'),
+          ...authHeaders(['chamados'], 'ana'),
         },
         body: JSON.stringify({ state: 'em_andamento' }),
       },
@@ -475,7 +479,7 @@ describe('tickets API', () => {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Cookie: authCookie(['chamados', 'chamados-atender'], 'ana'),
+          ...authHeaders(['chamados', 'chamados-atender'], 'ana'),
         },
         body: JSON.stringify({ state: 'em_andamento' }),
       },
@@ -485,34 +489,67 @@ describe('tickets API', () => {
     expect(patched.state).toBe('em_andamento')
   })
 
-  test('GET logout does nothing', async () => {
-    const res = await fetch(`http://127.0.0.1:${port}/chamados/api/auth/logout`, {
-      redirect: 'manual',
-    })
-    expect(res.status).toBe(404)
-    expect(res.headers.getSetCookie()).toEqual([])
+  test('no identity returns 401, identity without the chamados group returns 403', async () => {
+    const url = `http://127.0.0.1:${port}/chamados/api/tickets`
+    const anonymous = await fetch(url)
+    expect(anonymous.status).toBe(401)
+    expect(await anonymous.text()).toBe('Não autorizado.')
+
+    const noAccess = await fetch(url, { headers: authHeaders(['wiki'], 'zeca') })
+    expect(noAccess.status).toBe(403)
+    expect(await noAccess.text()).toBe('Sem acesso.')
   })
 
-  test('POST logout clears both apps and the wiki, then redirects to Authentik', async () => {
-    const res = await fetch(`http://127.0.0.1:${port}/chamados/api/auth/logout`, {
+  test('GET /chamados/api/health is open; other methods are not', async () => {
+    const url = `http://127.0.0.1:${port}/chamados/api/health`
+    const res = await fetch(url)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({})
+    expect((await fetch(url, { method: 'POST' })).status).toBe(401)
+  })
+
+  test('ticket and comment store the author name from X-User-Name', async () => {
+    const base = `http://127.0.0.1:${port}/chamados/api`
+    const headers = {
+      'Content-Type': 'application/json',
+      ...authHeaders(['chamados'], 'joao-id', 'João Conceição'),
+    }
+    const created = await fetch(`${base}/tickets`, {
       method: 'POST',
-      redirect: 'manual',
+      headers,
+      body: JSON.stringify({
+        title: 'Teclado',
+        description: 'Falha nas teclas',
+        priority: 'baixa',
+        sectorId: 1,
+      }),
     })
-    expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe(
-      '/authentik/if/flow/default-invalidation-flow/',
-    )
-    const cookies = res.headers.getSetCookie().join('\n')
-    expect(cookies).toContain('patrimonio_session=;')
-    expect(cookies).toContain('chamados_session=;')
-    expect(cookies).toContain('jwt=;')
-    expect(cookies).not.toContain('authentik_session')
+    expect(created.status).toBe(201)
+    const ticket = (await created.json()) as { id: number; author: string; authorName: string | null }
+    expect(ticket.author).toBe('joao-id')
+    expect(ticket.authorName).toBe('João Conceição')
+
+    const comment = await fetch(`${base}/tickets/${ticket.id}/comments`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ body: 'Ainda falhando' }),
+    })
+    expect(comment.status).toBe(201)
+    expect(((await comment.json()) as { authorName: string | null }).authorName).toBe('João Conceição')
+
+    const listed = await fetch(`${base}/tickets`, { headers })
+    const { tickets } = (await listed.json()) as {
+      tickets: { id: number; authorName: string | null; comments: { authorName: string | null }[] }[]
+    }
+    const found = tickets.find((t) => t.id === ticket.id)
+    expect(found?.authorName).toBe('João Conceição')
+    expect(found?.comments[0]?.authorName).toBe('João Conceição')
   })
 
   test('POST comment as ana on her ticket', async () => {
     const listRes = await fetch(
       `http://127.0.0.1:${port}/chamados/api/tickets`,
-      { headers: { Cookie: authCookie(['chamados'], 'ana') } },
+      { headers: { ...authHeaders(['chamados'], 'ana') } },
     )
     const listBody = (await listRes.json()) as { tickets: { id: number }[] }
     const ticketId = listBody.tickets.find(() => true)?.id
@@ -524,7 +561,7 @@ describe('tickets API', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Cookie: authCookie(['chamados'], 'ana'),
+          ...authHeaders(['chamados'], 'ana'),
         },
         body: JSON.stringify({ body: 'Atualização do solicitante' }),
       },
@@ -539,7 +576,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Sem patrimônio',
@@ -560,7 +597,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Manutenção incompleta',
@@ -579,7 +616,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Data futura',
@@ -599,7 +636,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Custo ruim',
@@ -620,7 +657,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Notebook em manutenção',
@@ -639,7 +676,7 @@ describe('tickets API', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: authCookie(['chamados'], 'ana'),
+        ...authHeaders(['chamados'], 'ana'),
       },
       body: JSON.stringify({
         title: 'Patrimônio inexistente',
@@ -657,7 +694,7 @@ describe('tickets API', () => {
 
     const found = await fetch(
       `http://127.0.0.1:${port}/chamados/api/equipment?q=nobreak`,
-      { headers: { Cookie: authCookie(['chamados'], 'ana') } },
+      { headers: { ...authHeaders(['chamados'], 'ana') } },
     )
     expect(found.status).toBe(200)
     const hits = (await found.json()) as { items: { assetTag: string }[] }

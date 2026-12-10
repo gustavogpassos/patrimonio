@@ -20,16 +20,17 @@ const MAINTENANCE_COLUMNS: { name: string; type: string }[] = [
   { name: 'service_provider', type: 'TEXT' },
   { name: 'sector', type: 'TEXT' },
   { name: 'sector_id', type: 'INTEGER' },
+  { name: 'author_name', type: 'TEXT' },
 ]
 
-function ensureMaintenanceColumns(connection: Database) {
-  const rows = connection.prepare('PRAGMA table_info(tickets)').all() as {
+function ensureColumns(connection: Database, table: string, columns: { name: string; type: string }[]) {
+  const rows = connection.prepare(`PRAGMA table_info(${table})`).all() as {
     name: string
   }[]
   const present = new Set(rows.map((row) => row.name))
-  for (const column of MAINTENANCE_COLUMNS) {
+  for (const column of columns) {
     if (present.has(column.name)) continue
-    connection.exec(`ALTER TABLE tickets ADD COLUMN ${column.name} ${column.type}`)
+    connection.exec(`ALTER TABLE ${table} ADD COLUMN ${column.name} ${column.type}`)
   }
 }
 
@@ -37,7 +38,8 @@ function configure(connection: Database) {
   connection.exec('PRAGMA foreign_keys = ON')
   connection.exec('PRAGMA journal_mode = WAL')
   connection.exec(SQLITE_SCHEMA)
-  ensureMaintenanceColumns(connection)
+  ensureColumns(connection, 'tickets', MAINTENANCE_COLUMNS)
+  ensureColumns(connection, 'comments', [{ name: 'author_name', type: 'TEXT' }])
 }
 
 export function openDatabase(path = dbPath): Database {
