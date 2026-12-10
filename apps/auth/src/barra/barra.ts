@@ -1,1 +1,154 @@
-export {}
+import type { AppLink } from '../server/groups'
+import { initials, menuApps } from './menu'
+
+type Eu = { id: string; login: string; name: string; admin: boolean; apps: AppLink[] }
+
+const SVG = 'http://www.w3.org/2000/svg'
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (text !== undefined) e.textContent = text
+  return e
+}
+
+// Simple self-made 16x16 icons, drawn from path data.
+const PATHS: Record<string, string> = {
+  menu: 'M2 4h12M2 8h12M2 12h12',
+  chevron: 'M4 6l4 4 4-4',
+  grid:'M3 3h3v3H3zM7 3h3v3H7zM11 3h3v3h-3zM3 7h3v3H3zM7 7h3v3H7zM11 7h3v3h-3zM3 11h3v3H3zM7 11h3v3H7zM11 11h3v3h-3z',
+  patrimonio: 'M2 5l6-3 6 3v7H2zM6 12V8h4v4',
+  chamados: 'M2 3h12v8H7l-3 3v-3H2z',
+  wiki: 'M3 2h8l2 2v10H3zM5 6h6M5 9h6M5 12h4',
+  admin: 'M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z',
+}
+
+function icon(name: string): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg')
+  svg.setAttribute('viewBox', '0 0 16 16')
+  svg.setAttribute('class', 'icon')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(SVG, 'path')
+  path.setAttribute('d', PATHS[name] ?? PATHS.grid!)
+  svg.append(path)
+  return svg
+}
+
+function button(label: string, cls: string): HTMLButtonElement {
+  const b = el('button', cls)
+  b.type = 'button'
+  b.setAttribute('aria-label', label)
+  b.setAttribute('aria-expanded', 'false')
+  return b
+}
+
+class IntranetBarra extends HTMLElement {
+  private dropdowns: { btn: HTMLButtonElement; panel: HTMLElement }[] = []
+
+  connectedCallback() {
+    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' })
+    root.replaceChildren()
+    this.dropdowns = []
+    const link = el('link')
+    link.rel = 'stylesheet'
+    link.href = '/auth/barra.css'
+    const bar = el('header', 'bar')
+    root.append(link, bar)
+    document.addEventListener('click', this.onDocClick)
+    document.addEventListener('keydown', this.onKey)
+    void this.load(bar)
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener('click', this.onDocClick)
+    document.removeEventListener('keydown', this.onKey)
+  }
+
+  private onDocClick = (e: MouseEvent) => {
+    if (!e.composedPath().includes(this)) this.closeAll()
+  }
+  private onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') this.closeAll()
+  }
+
+  private closeAll(except?: HTMLElement) {
+    for (const d of this.dropdowns) {
+      const open = d.panel === except
+      d.panel.hidden = !open
+      d.btn.setAttribute('aria-expanded', String(open))
+    }
+  }
+
+  private dropdown(btn: HTMLButtonElement, panel: HTMLElement): HTMLElement {
+    panel.hidden = true
+    btn.addEventListener('click', () => this.closeAll(panel.hidden ? panel : undefined))
+    this.dropdowns.push({ btn, panel })
+    const wrap = el('div', 'drop')
+    wrap.append(btn, panel)
+    return wrap
+  }
+
+  private async load(bar: HTMLElement) {
+    let eu: Eu
+    try {
+      const res = await fetch('/auth/api/eu', { credentials: 'same-origin' })
+      if (res.status === 401) {
+        location.assign('/auth/entrar?next=' + encodeURIComponent(location.pathname + location.search))
+        return
+      }
+      if (!res.ok) return
+      eu = (await res.json()) as Eu
+    } catch {
+      return
+    }
+
+    const current = this.getAttribute('app')
+    const apps = menuApps(eu.apps, current)
+    const left = el('div', 'side')
+
+    if (this.hasAttribute('menu')) {
+      const toggle = button('Menu', 'icon-btn')
+      toggle.removeAttribute('aria-expanded')
+      toggle.append(icon('menu'))
+      toggle.addEventListener('click', () => window.dispatchEvent(new CustomEvent('intranet-barra:menu')))
+      left.append(toggle)
+    }
+
+    const appsBtn = button('Aplicativos', 'icon-btn')
+    appsBtn.append(icon('grid'))
+    const appsPanel = el('nav', 'panel')
+    for (const a of apps) {
+      const item = el('a', a.current ? 'item current' : 'item')
+      item.href = a.url
+      item.append(icon(a.key), el('span', undefined, a.name))
+      if (a.current) item.setAttribute('aria-current', 'page')
+      appsPanel.append(item)
+    }
+    left.append(this.dropdown(appsBtn, appsPanel))
+
+    const title = el('div', 'title')
+    const here = apps.find((a) => a.current)
+    if (here) title.append(icon(here.key), el('span', undefined, here.name))
+    else title.append(el('span', undefined, 'Intranet'))
+    left.append(title)
+
+    const userBtn = button('Conta', 'avatar-btn')
+    userBtn.append(el('span', 'avatar', initials(eu.name)), icon('chevron'))
+    const userPanel = el('div', 'panel right')
+    userPanel.append(el('div', 'who', `${eu.name} (${eu.login})`))
+    const pwd = el('a', 'item')
+    pwd.href = '/auth/trocar-senha?next=' + encodeURIComponent(location.pathname + location.search)
+    pwd.textContent = 'Trocar senha'
+    const form = el('form')
+    form.method = 'post'
+    form.action = '/auth/api/sair'
+    const out = el('button', 'item', 'Sair')
+    out.type = 'submit'
+    form.append(out)
+    userPanel.append(pwd, form)
+
+    bar.replaceChildren(left, this.dropdown(userBtn, userPanel))
+  }
+}
+
+if (!customElements.get('intranet-barra')) customElements.define('intranet-barra', IntranetBarra)

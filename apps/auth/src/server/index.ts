@@ -82,7 +82,11 @@ async function serveStatic(pathname: string, distDir: string): Promise<Response>
   const target = resolve(root, rel)
   if (rel === '' || rel.includes('\0') || rel.includes('\\') || !target.startsWith(root + sep)) return notFound()
   const file = Bun.file(target)
-  return (await file.exists()) ? new Response(file) : notFound()
+  if (!(await file.exists())) return notFound()
+  const res = new Response(file)
+  // The shared top bar is loaded by every app: always revalidate.
+  if (rel === 'barra.js' || rel === 'barra.css') res.headers.set('Cache-Control', 'no-cache')
+  return res
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -116,7 +120,7 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       res = e instanceof HttpError ? fail(e.code, e.status) : json({}, 500)
       if (!(e instanceof HttpError)) log('error')
     }
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v)
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!res.headers.has(k)) res.headers.set(k, v)
     log(`${req.method} ${pattern} ${res.status}`)
     return res
   }
