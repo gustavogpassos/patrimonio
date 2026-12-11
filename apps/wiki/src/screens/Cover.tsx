@@ -33,7 +33,7 @@ function Rows({ a, parentId, expand }: { a: Actions; parentId: string | null; ex
       {items.map((n) => (
         <li key={n.id} className="py-1">
           {n.kind === 'page' ? (
-            <Link to={toRoute(nodePath(a.space.key, a.nodes, n))} className="text-blue-800 hover:underline">{n.title}</Link>
+            <Link to={toRoute(nodePath(a.space.key, a.nodes, n))} className="text-accent hover:underline">{n.title}</Link>
           ) : (
             <>
               <div className={`flex flex-wrap items-center gap-2 ${expand === n.id ? 'font-semibold' : ''}`}>

@@ -8,7 +8,7 @@ import { spaceBg } from '../lib/format'
 
 function Arrow({ open, onClick, label }: { open: boolean; onClick: () => void; label: string }) {
   return (
-    <button type="button" aria-expanded={open} aria-label={label} onClick={onClick} className="w-5 shrink-0 text-stone-500 hover:text-stone-900">
+    <button type="button" aria-expanded={open} aria-label={label} onClick={onClick} className="w-5 shrink-0 text-accent hover:text-accent-hover">
       {open ? '▾' : '▸'}
     </button>
   )
@@ -30,7 +30,7 @@ function Branch({ spaceKey, nodes, parentId, expanded, toggle, currentId }: Prop
             ) : (
               <Link
                 to={toRoute(nodePath(spaceKey, nodes, n))}
-                className={`ml-5 truncate hover:underline ${currentId === n.id ? 'font-semibold' : ''}`}
+                className={`ml-3 truncate rounded-full px-2 py-0.5 hover:underline ${currentId === n.id ? 'bg-tint font-semibold text-accent' : ''}`}
               >
                 {n.title}
               </Link>
@@ -78,7 +78,8 @@ export function Sidebar({ open }: { open: boolean }) {
   const ordered: Space[] = [...(home ? [home] : []), ...spaces.filter((s) => s.key !== 'home')]
 
   return (
-    <nav aria-label="Espaços" className={`${open ? 'block' : 'hidden'} w-full shrink-0 overflow-y-auto border-r border-stone-200 bg-stone-50 p-3 text-sm md:block md:w-64`}>
+    <nav aria-label="Espaços" className={`${open ? 'block' : 'hidden'} w-full shrink-0 overflow-y-auto py-2 pr-3 pl-4 text-sm text-[#3c4043] md:block md:w-64`}>
+      <p className="pb-2 pl-1 text-xs font-semibold tracking-[0.06em] text-[#5f6368] uppercase">Espaços</p>
       <ul>
         {ordered.map((s) => (
           <li key={s.key} className="py-0.5">
