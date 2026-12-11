@@ -39,7 +39,6 @@ export default function Admin() {
     <Shell
       app="admin"
       name="Administração"
-      primary={{ label: 'Novo usuário', href: '/auth/admin?novo=1', go: go('/auth/admin?novo=1'), shortcut: 'n' }}
       items={[
         {
           label: 'Usuários',
