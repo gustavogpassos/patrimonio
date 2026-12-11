@@ -8,7 +8,6 @@ import {
   DialogPortal,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Separator } from '@/components/ui/separator'
 import { api } from '@/lib/api'
 import { useShortcut } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
@@ -16,10 +15,8 @@ import {
   DatabaseBackup,
   FolderTree,
   LayoutDashboard,
-  Menu,
   MonitorSmartphone,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Plus,
   Tags,
   Upload,
   Wrench,
@@ -27,7 +24,7 @@ import {
 } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 
 declare module 'react' {
@@ -52,6 +49,11 @@ const links = [
   { to: '/categories', label: 'Categorias', icon: Tags, shortcut: 'c' },
 ]
 
+// one row of the sidebar: a pill flush with the left edge, as in the shared design
+const ROW =
+  'flex min-h-11 w-full items-center gap-4 rounded-r-full pl-6 pr-4 text-sm transition-colors'
+const HOVER = 'hover:bg-[rgb(60_64_67/0.08)]'
+
 function MenuLabel({ label, shortcut }: { label: string; shortcut: string }) {
   const index = label.toLocaleLowerCase('pt-BR').indexOf(shortcut)
   if (index < 0) return label
@@ -61,14 +63,6 @@ function MenuLabel({ label, shortcut }: { label: string; shortcut: string }) {
       <span className="underline decoration-1 underline-offset-4">{label[index]}</span>
       {label.slice(index + 1)}
     </>
-  )
-}
-
-function currentSection(pathname: string) {
-  return (
-    links.find(({ to, end }) =>
-      end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`),
-    )?.label ?? 'Patrimônio'
   )
 }
 
@@ -85,15 +79,29 @@ function SidebarBody({
   onNavigate?: () => void
   onBackup: () => void
   onRestore: () => void
-  header: ReactNode
+  header?: ReactNode
 }) {
   return (
-    <div className="flex h-full min-h-0 flex-col bg-white">
+    <div className="flex h-full min-h-0 w-full flex-col">
       {header}
+      <div className={cn('pt-2 pb-3 pl-2', collapsed && 'flex justify-center pr-3 pl-0')}>
+        <Link
+          to="/equipment/new"
+          title={collapsed ? 'Novo equipamento' : undefined}
+          onClick={onNavigate}
+          className={cn(
+            'inline-flex h-14 items-center gap-3 rounded-2xl bg-tint text-[15px] font-semibold text-primary shadow-[0_1px_2px_rgb(29_32_38/0.10)] transition-shadow hover:shadow-[0_1px_3px_rgb(29_32_38/0.18),0_4px_8px_rgb(29_32_38/0.08)]',
+            collapsed ? 'w-14 justify-center' : 'pr-[22px] pl-[18px]',
+          )}
+        >
+          <Plus className="size-5 shrink-0" />
+          <span className={cn(collapsed && 'sr-only')}>Novo equipamento</span>
+        </Link>
+      </div>
       <nav
         id={navId}
         aria-label="Principal"
-        className="flex flex-1 flex-col gap-1 overflow-y-auto px-3"
+        className="flex flex-1 flex-col gap-0.5 overflow-y-auto pr-3"
       >
         {links.map(({ to, label, icon: Icon, end, shortcut }) => (
           <NavLink
@@ -105,45 +113,43 @@ function SidebarBody({
             onClick={onNavigate}
             className={({ isActive }) =>
               cn(
-                'flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors',
+                ROW,
                 collapsed && 'justify-center px-0',
-                isActive
-                  ? 'bg-zinc-900 text-white'
-                  : 'text-zinc-700 hover:bg-zinc-100',
+                isActive ? 'bg-tint font-semibold text-primary' : cn('text-[#3c4043]', HOVER),
               )
             }
           >
-            <Icon className="size-4 shrink-0" />
+            <Icon className="size-[18px] shrink-0 text-primary" />
             <span className={cn('min-w-0 flex-1 truncate', collapsed && 'sr-only')}>
               <MenuLabel label={label} shortcut={shortcut} />
             </span>
-            <span className={cn('shrink-0', collapsed && 'hidden')}>
+            <span className={cn('shrink-0 text-[#6b7079]', collapsed && 'hidden')}>
               <ShortcutHint keys={`Alt ${shortcut.toUpperCase()}`} />
             </span>
           </NavLink>
         ))}
       </nav>
-      <div className={cn('space-y-2 p-3', collapsed && 'px-2')}>
-        <Separator />
-        <Button
-          variant="outline"
+      <div className="pr-3 pb-3">
+        <div className={cn('my-2 h-px bg-[#e3e5e8]', collapsed ? 'ml-3' : 'ml-4')} />
+        <button
+          type="button"
           title={collapsed ? 'Backup' : undefined}
-          className={cn('min-h-11 w-full', collapsed ? 'px-0' : 'justify-start')}
+          className={cn(ROW, HOVER, 'text-[#3c4043]', collapsed && 'justify-center px-0')}
           onClick={onBackup}
         >
-          <DatabaseBackup className="size-4" />
+          <DatabaseBackup className="size-[18px] shrink-0 text-[#5f6368]" />
           <span className={cn(collapsed && 'sr-only')}>Backup</span>
-        </Button>
-        <Button
-          variant="outline"
+        </button>
+        <button
+          type="button"
           title={collapsed ? 'Restaurar' : undefined}
-          className={cn('min-h-11 w-full', collapsed ? 'px-0' : 'justify-start')}
+          className={cn(ROW, HOVER, 'text-[#3c4043]', collapsed && 'justify-center px-0')}
           onClick={onRestore}
         >
-          <Upload className="size-4" />
+          <Upload className="size-[18px] shrink-0 text-[#5f6368]" />
           <span className={cn(collapsed && 'sr-only')}>Restaurar</span>
-        </Button>
-        <p className={cn('px-2 pt-1 text-xs text-muted-foreground', collapsed && 'sr-only')}>
+        </button>
+        <p className={cn('pt-2 pl-6 text-xs text-[#6b7079]', collapsed && 'sr-only')}>
           versão 0.1.0
         </p>
       </div>
@@ -231,16 +237,14 @@ export function AppShell() {
     fileRef.current?.click()
   }
 
-  const section = currentSection(location.pathname)
-
   return (
-    <div className="flex h-svh flex-col overflow-hidden bg-zinc-50">
+    <div className="flex h-svh flex-col overflow-hidden bg-[#f6f7f9]">
       <intranet-barra app="patrimonio" menu />
       <div className="flex min-h-0 flex-1">
       <aside
         className={cn(
-          'hidden h-full shrink-0 overflow-hidden border-r bg-white transition-[width] duration-200 ease-out lg:flex',
-          collapsed ? 'w-[4.25rem]' : 'w-60',
+          'hidden h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out lg:flex',
+          collapsed ? 'w-[4.5rem]' : 'w-64',
         )}
       >
         <SidebarBody
@@ -248,38 +252,15 @@ export function AppShell() {
           collapsed={collapsed}
           onBackup={() => void handleBackup()}
           onRestore={openRestore}
-          header={
-            <div
-              className={cn(
-                'flex items-center gap-2 px-3 py-4',
-                collapsed ? 'justify-center' : 'justify-between',
-              )}
-            >
-              <div className={cn('min-w-0 px-2', collapsed && 'sr-only')}>
-                <h1 className="truncate text-lg font-semibold tracking-tight">Patrimônio</h1>
-                <p className="truncate text-sm text-muted-foreground">Informática</p>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-11 shrink-0"
-                aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
-                aria-expanded={!collapsed}
-                aria-controls="app-navigation"
-                onClick={toggleCollapsed}
-              >
-                {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-              </Button>
-            </div>
-          }
         />
       </aside>
 
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
         <DialogPortal>
-          <DialogOverlay className="bg-black/40 lg:hidden" />
+          {/* drawer and overlay sit above the shared bar (z-index 1000), as in the design */}
+          <DialogOverlay className="z-[1001] bg-black/40 lg:hidden" />
           <DialogPrimitive.Content
-            className="fixed inset-y-0 left-0 z-50 flex h-dvh w-[min(18.5rem,88vw)] flex-col bg-white shadow-xl outline-none duration-200 data-open:animate-in data-open:slide-in-from-left data-closed:animate-out data-closed:slide-out-to-left lg:hidden"
+            className="fixed inset-y-0 left-0 z-[1001] flex h-dvh w-[min(18.5rem,88vw)] flex-col bg-white shadow-xl outline-none duration-200 data-open:animate-in data-open:slide-in-from-left data-closed:animate-out data-closed:slide-out-to-left lg:hidden"
           >
             <SidebarBody
               navId="app-navigation-mobile"
@@ -287,7 +268,7 @@ export function AppShell() {
               onBackup={() => void handleBackup()}
               onRestore={openRestore}
               header={
-                <div className="flex items-start justify-between gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4">
+                <div className="flex items-start justify-between gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-2">
                   <div className="min-w-0">
                     <DialogTitle className="truncate text-lg font-semibold tracking-tight">
                       Patrimônio
@@ -311,28 +292,9 @@ export function AppShell() {
         </DialogPortal>
       </Dialog>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-white px-3 pt-[env(safe-area-inset-top)] lg:hidden">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11 shrink-0"
-            aria-label="Abrir menu"
-            aria-expanded={mobileOpen}
-            aria-controls="app-navigation-mobile"
-            onClick={() => setMobileOpen(true)}
-          >
-            <Menu />
-          </Button>
-          <div className="min-w-0 py-2">
-            <p className="truncate text-sm font-semibold leading-tight">Patrimônio</p>
-            <p className="truncate text-xs text-muted-foreground">{section}</p>
-          </div>
-        </header>
-        <main className="min-h-0 flex-1 overflow-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">
-          <Outlet />
-        </main>
-      </div>
+      <main className="min-h-0 min-w-0 flex-1 overflow-auto bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 lg:mr-4 lg:mb-4 lg:rounded-2xl lg:px-8 lg:py-7">
+        <Outlet />
+      </main>
 
       <input
         ref={fileRef}
