@@ -15,7 +15,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 // Simple self-made 16x16 icons, drawn from path data.
 const PATHS: Record<string, string> = {
   menu: 'M2 4h12M2 8h12M2 12h12',
-  grid: 'M3 3h3v3H3zM7 3h3v3H7zM11 3h3v3h-3zM3 7h3v3H3zM7 7h3v3H7zM11 7h3v3h-3zM3 11h3v3H3zM7 11h3v3H7zM11 11h3v3h-3z',
+  grid: 'M3.5 3.5h0M8 3.5h0M12.5 3.5h0M3.5 8h0M8 8h0M12.5 8h0M3.5 12.5h0M8 12.5h0M12.5 12.5h0',
   home: 'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',
   patrimonio: 'M2 5l6-3 6 3v7H2zM6 12V8h4v4',
   chamados: 'M2 3h12v8H7l-3 3v-3H2z',
@@ -114,13 +114,7 @@ class IntranetBarra extends HTMLElement {
       left.append(toggle)
     }
 
-    // The current app's icon takes its accent color (barra.css); outside an app, the intranet's.
-    const here = apps.find((a) => a.current)
-    const title = el('div', 'title')
-    title.append(icon(here?.key ?? 'home'), el('span', undefined, here?.name ?? 'Intranet'))
-    left.append(title)
-
-    const appsBtn = button('Aplicativos', 'icon-btn')
+    const appsBtn = button('Aplicativos', 'icon-btn apps-btn')
     appsBtn.append(icon('grid'))
     const appsPanel = el('nav', 'panel apps')
     appsPanel.setAttribute('aria-label', 'Aplicativos')
@@ -137,6 +131,14 @@ class IntranetBarra extends HTMLElement {
       grid.append(item)
     }
     appsPanel.append(head, grid)
+    // the apps switcher comes before the title, as in Atlassian products
+    left.append(this.dropdown(appsBtn, appsPanel))
+
+    // The current app's icon takes its accent color (barra.css); outside an app, the intranet's.
+    const here = apps.find((a) => a.current)
+    const title = el('div', 'title')
+    title.append(icon(here?.key ?? 'home'), el('span', undefined, here?.name ?? 'Intranet'))
+    left.append(title)
 
     const userBtn = button('Conta', 'avatar-btn')
     userBtn.append(el('span', 'avatar', initials(eu.name)))
@@ -156,7 +158,7 @@ class IntranetBarra extends HTMLElement {
     userPanel.append(pwd, form)
 
     const right = el('div', 'side')
-    right.append(this.dropdown(appsBtn, appsPanel), this.dropdown(userBtn, userPanel))
+    right.append(this.dropdown(userBtn, userPanel))
     bar.replaceChildren(left, right)
   }
 }
