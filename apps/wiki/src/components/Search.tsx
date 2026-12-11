@@ -41,7 +41,7 @@ export function Search() {
   }
 
   return (
-    <div className="relative w-full max-w-md" onBlur={onBlur}>
+    <div className="relative w-full max-w-xl" onBlur={onBlur}>
       <input
         type="search"
         value={q}
@@ -53,7 +53,7 @@ export function Search() {
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
-        className="w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm"
+        className="w-full rounded-full border-0 bg-[#e9ecf0] px-5 py-2.5 text-sm outline-none placeholder:text-[#5f6368] focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-accent/40"
       />
       {open && q.trim().length >= 2 && (
         <ul className="absolute z-40 mt-1 max-h-80 w-full overflow-y-auto rounded border border-stone-200 bg-white shadow-lg">
