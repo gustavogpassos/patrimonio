@@ -65,7 +65,7 @@ export function PageRead({ pageId }: { pageId: string }) {
           <ul className="mt-2 list-disc pl-6">
             {page.attachments.map((f) => (
               <li key={f.id}>
-                <a href={`/wiki/api/files/${f.id}`} className="text-blue-800 hover:underline">{f.originalName}</a>
+                <a href={`/wiki/api/files/${f.id}`} className="text-accent hover:underline">{f.originalName}</a>
               </li>
             ))}
           </ul>
