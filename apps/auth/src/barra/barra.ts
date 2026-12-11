@@ -15,8 +15,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 // Simple self-made 16x16 icons, drawn from path data.
 const PATHS: Record<string, string> = {
   menu: 'M2 4h12M2 8h12M2 12h12',
-  chevron: 'M4 6l4 4 4-4',
-  grid:'M3 3h3v3H3zM7 3h3v3H7zM11 3h3v3h-3zM3 7h3v3H3zM7 7h3v3H7zM11 7h3v3h-3zM3 11h3v3H3zM7 11h3v3H7zM11 11h3v3h-3z',
+  grid: 'M3 3h3v3H3zM7 3h3v3H7zM11 3h3v3h-3zM3 7h3v3H3zM7 7h3v3H7zM11 7h3v3h-3zM3 11h3v3H3zM7 11h3v3H7zM11 11h3v3h-3z',
+  home: 'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',
   patrimonio: 'M2 5l6-3 6 3v7H2zM6 12V8h4v4',
   chamados: 'M2 3h12v8H7l-3 3v-3H2z',
   wiki: 'M3 2h8l2 2v10H3zM5 6h6M5 9h6M5 12h4',
@@ -114,28 +114,36 @@ class IntranetBarra extends HTMLElement {
       left.append(toggle)
     }
 
-    const appsBtn = button('Aplicativos', 'icon-btn')
-    appsBtn.append(icon('grid'))
-    const appsPanel = el('nav', 'panel')
-    for (const a of apps) {
-      const item = el('a', a.current ? 'item current' : 'item')
-      item.href = a.url
-      item.append(icon(a.key), el('span', undefined, a.name))
-      if (a.current) item.setAttribute('aria-current', 'page')
-      appsPanel.append(item)
-    }
-    left.append(this.dropdown(appsBtn, appsPanel))
-
-    const title = el('div', 'title')
+    // The current app's icon takes its accent color (barra.css); outside an app, the intranet's.
     const here = apps.find((a) => a.current)
-    if (here) title.append(icon(here.key), el('span', undefined, here.name))
-    else title.append(el('span', undefined, 'Intranet'))
+    const title = el('div', 'title')
+    title.append(icon(here?.key ?? 'home'), el('span', undefined, here?.name ?? 'Intranet'))
     left.append(title)
 
+    const appsBtn = button('Aplicativos', 'icon-btn')
+    appsBtn.append(icon('grid'))
+    const appsPanel = el('nav', 'panel apps')
+    appsPanel.setAttribute('aria-label', 'Aplicativos')
+    const head = el('div', 'apps-head')
+    head.append(icon('home'), el('span', undefined, 'Intranet'))
+    const grid = el('div', 'grid')
+    for (const a of apps) {
+      const item = el('a', `app app-${a.key}${a.current ? ' current' : ''}`)
+      item.href = a.url
+      const tile = el('span', 'tile')
+      tile.append(icon(a.key))
+      item.append(tile, el('span', undefined, a.name))
+      if (a.current) item.setAttribute('aria-current', 'page')
+      grid.append(item)
+    }
+    appsPanel.append(head, grid)
+
     const userBtn = button('Conta', 'avatar-btn')
-    userBtn.append(el('span', 'avatar', initials(eu.name)), icon('chevron'))
-    const userPanel = el('div', 'panel right')
-    userPanel.append(el('div', 'who', `${eu.name} (${eu.login})`))
+    userBtn.append(el('span', 'avatar', initials(eu.name)))
+    const userPanel = el('div', 'panel')
+    const who = el('div', 'who', eu.name)
+    who.append(el('small', undefined, eu.login))
+    userPanel.append(who)
     const pwd = el('a', 'item')
     pwd.href = '/auth/trocar-senha?next=' + encodeURIComponent(location.pathname + location.search)
     pwd.textContent = 'Trocar senha'
@@ -147,7 +155,9 @@ class IntranetBarra extends HTMLElement {
     form.append(out)
     userPanel.append(pwd, form)
 
-    bar.replaceChildren(left, this.dropdown(userBtn, userPanel))
+    const right = el('div', 'side')
+    right.append(this.dropdown(appsBtn, appsPanel), this.dropdown(userBtn, userPanel))
+    bar.replaceChildren(left, right)
   }
 }
 
