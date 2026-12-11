@@ -54,10 +54,10 @@ const PRIORITY_BADGE: Record<TicketPriority, string> = {
 }
 
 const controlClass =
-  'mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15'
+  'mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/15'
 
 const textAreaClass =
-  'mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15'
+  'mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/15'
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—'
@@ -128,7 +128,7 @@ function FinishedSwitch({
         aria-checked={checked}
         aria-describedby="already-finished-hint"
         onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 motion-reduce:transition-none ${checked ? 'bg-emerald-600' : 'bg-zinc-300'}`}
+        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 motion-reduce:transition-none ${checked ? 'bg-emerald-600' : 'bg-zinc-300'}`}
       >
         <span
           className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform motion-reduce:transition-none ${checked ? 'translate-x-5' : ''}`}
@@ -345,7 +345,7 @@ function TicketDetail({
               type="button"
               onClick={() => void sendComment()}
               disabled={pending !== null || comment.trim() === ''}
-              className="inline-flex h-9 items-center rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+              className="inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               Comentar
             </button>
@@ -357,7 +357,7 @@ function TicketDetail({
 }
 
 const toolbarClass =
-  'h-9 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15'
+  'h-9 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/15'
 
 function localDay(iso: string): string {
   const date = new Date(iso)
@@ -681,7 +681,7 @@ function CreateDialog({
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex h-9 items-center rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+              className="inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               {submitting
                 ? 'Salvando…'
@@ -785,7 +785,7 @@ function ChamadosPage() {
           <button
             type="button"
             onClick={() => setCreating(true)}
-            className="inline-flex h-9 items-center rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800"
+            className="inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover"
           >
             Criar chamado
           </button>
@@ -975,33 +975,55 @@ declare module 'react' {
   }
 }
 
+// sidebar rows: round pills on small screens, pills flush with the left edge on desktop (shared design)
 function navClass({ isActive }: { isActive: boolean }): string {
-  return `rounded-lg px-3 py-2 text-sm font-medium ${
-    isActive ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
+  return `flex min-h-11 shrink-0 items-center gap-4 rounded-full px-4 text-sm whitespace-nowrap transition-colors md:rounded-l-none md:pl-6 ${
+    isActive ? 'bg-tint font-semibold text-accent' : 'text-[#3c4043] hover:bg-[rgb(60_64_67/0.08)]'
   }`
+}
+
+function NavIcon({ d }: { d: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0 text-accent"
+    >
+      <path d={d} />
+    </svg>
+  )
 }
 
 function AppShell() {
   return (
-    <div>
+    <div className="flex min-h-svh flex-col">
       <intranet-barra app="chamados" />
-      <div className="md:grid md:grid-cols-[13.5rem_1fr]">
-      <aside className="border-b border-zinc-200 bg-white md:border-r md:border-b-0">
-        <div className="flex flex-wrap items-center gap-3 px-4 py-4 md:block">
-          <p className="text-sm font-semibold tracking-tight text-zinc-950">Chamados</p>
-          <nav className="flex gap-1 md:mt-4 md:flex-col">
+      <div className="flex flex-1 flex-col md:flex-row">
+        <aside className="shrink-0 md:w-64">
+          <nav
+            aria-label="Principal"
+            className="flex gap-1 overflow-x-auto px-3 py-2 md:flex-col md:gap-0.5 md:overflow-visible md:pr-3 md:pl-0"
+          >
             <NavLink to="/" end className={navClass}>
+              <NavIcon d="M2 3h12v8H7l-3 3v-3H2z" />
               Chamados
             </NavLink>
             <NavLink to="/setores" className={navClass}>
+              <NavIcon d="M2 4h4l1 1.5h7V13H2z" />
               Setores
             </NavLink>
           </nav>
+        </aside>
+        <div className="min-w-0 flex-1 bg-white md:mr-4 md:mb-4 md:rounded-2xl">
+          <Outlet />
         </div>
-      </aside>
-      <div>
-        <Outlet />
-      </div>
       </div>
     </div>
   )

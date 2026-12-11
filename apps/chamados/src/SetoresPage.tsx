@@ -3,10 +3,10 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
 const controlClass =
-  'mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15'
+  'mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/15'
 
 const textAreaClass =
-  'mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15'
+  'mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/15'
 
 function Field({
   label,
@@ -98,7 +98,7 @@ export function SetoresPage() {
               setEditing(null)
               setCreating(true)
             }}
-            className="inline-flex h-9 items-center rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800"
+            className="inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover"
           >
             Novo setor
           </button>
@@ -320,7 +320,7 @@ function SectorDialog({
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex h-9 items-center rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+              className="inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               {submitting ? 'Salvando…' : 'Salvar'}
             </button>
