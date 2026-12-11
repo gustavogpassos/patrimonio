@@ -1,50 +1,61 @@
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { toRoute } from '../base-path'
+import { Icon } from '../components/Icon'
 import { useToast } from '../components/Toast'
 import { api, type Space, type TreeNode } from '../lib/api'
 import { spaceBg } from '../lib/format'
 import { useShell } from '../lib/shell'
 import { childrenOf, nodePath } from '../lib/tree'
-
-const btn = 'rounded border border-stone-300 px-2 py-0.5 text-xs hover:bg-stone-100'
+import { btnOutline, btnSmall, btnSolid } from '../lib/ui'
 
 type Actions = { space: Space; nodes: TreeNode[]; run: (fn: () => Promise<unknown>) => void }
 
-function NewLinks({ spaceKey, folderId }: { spaceKey: string; folderId: string | null }) {
+function NewPage({ spaceKey, folderId, solid }: { spaceKey: string; folderId: string | null; solid: boolean }) {
   const base = `/${spaceKey}?nova=1`
-  return <Link to={folderId ? `${base}&pasta=${folderId}` : base} className={btn}>Nova página</Link>
+  return (
+    <Link to={folderId ? `${base}&pasta=${folderId}` : base} className={solid ? btnSolid : btnSmall}>
+      {solid && <Icon name="plus" />}
+      Nova página
+    </Link>
+  )
 }
 
-function NewFolder({ a, parentId }: { a: Actions; parentId: string | null }) {
+function NewFolder({ a, parentId, className }: { a: Actions; parentId: string | null; className: string }) {
   const create = () => {
     const title = window.prompt('Nome da pasta')
     if (title === null) return
     a.run(() => api.createFolder(a.space.key, parentId, title))
   }
-  return <button type="button" className={btn} onClick={create}>Nova pasta</button>
+  return <button type="button" className={className} onClick={create}>Nova pasta</button>
 }
 
 function Rows({ a, parentId, expand }: { a: Actions; parentId: string | null; expand: string | null }) {
   const items = childrenOf(a.nodes, parentId)
   if (items.length === 0) return null
   return (
-    <ul className={parentId ? 'ml-6 border-l border-stone-200 pl-3' : ''}>
+    <ul className={parentId ? 'ml-2 border-l border-[#e3e5e8] pl-5' : ''}>
       {items.map((n) => (
-        <li key={n.id} className="py-1">
+        <li key={n.id} className="py-1.5">
           {n.kind === 'page' ? (
-            <Link to={toRoute(nodePath(a.space.key, a.nodes, n))} className="text-accent hover:underline">{n.title}</Link>
+            <Link to={toRoute(nodePath(a.space.key, a.nodes, n))} className="inline-flex items-center gap-2 text-accent hover:text-accent-hover hover:underline">
+              <Icon name="page" />
+              {n.title}
+            </Link>
           ) : (
             <>
               <div className={`flex flex-wrap items-center gap-2 ${expand === n.id ? 'font-semibold' : ''}`}>
-                <span>{n.title}</span>
+                <span className="inline-flex items-center gap-2 text-[#3c4043]">
+                  <span className="text-accent"><Icon name="folder" /></span>
+                  {n.title}
+                </span>
                 {a.space.canEdit && (
                   <>
-                    <NewLinks spaceKey={a.space.key} folderId={n.id} />
-                    <NewFolder a={a} parentId={n.id} />
+                    <NewPage spaceKey={a.space.key} folderId={n.id} solid={false} />
+                    <NewFolder a={a} parentId={n.id} className={btnSmall} />
                     <button
                       type="button"
-                      className={btn}
+                      className={btnSmall}
                       onClick={() => {
                         const title = window.prompt('Novo nome da pasta', n.title)
                         if (title !== null) a.run(() => api.renameFolder(n.id, title))
@@ -55,7 +66,7 @@ function Rows({ a, parentId, expand }: { a: Actions; parentId: string | null; ex
                     {childrenOf(a.nodes, n.id).length === 0 && (
                       <button
                         type="button"
-                        className={btn}
+                        className={btnSmall}
                         onClick={() => window.confirm('Apagar esta pasta?') && a.run(() => api.deleteFolder(n.id))}
                       >
                         Apagar
@@ -89,40 +100,53 @@ export function Cover({ spaceKey, expandFolderId }: { spaceKey: string; expandFo
     fn().then(() => reloadTree(spaceKey)).catch(toast.showError)
   }
   const a: Actions = { space, nodes: nodes ?? [], run }
+  const others = spaces.filter((s) => s.key !== 'home')
 
   return (
     <article>
-      <h1 className="text-2xl font-semibold">{space.name}</h1>
-      {space.description && <p className="mt-2 text-stone-700">{space.description}</p>}
-      {root && (
-        <Link to={`/espacos?espaco=${space.key}`} className={`${btn} mt-2 inline-block`}>Gerenciar espaço</Link>
-      )}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[30px] font-semibold tracking-[-0.01em]">{space.name}</h1>
+          {space.description && <p className="mt-2 text-[#5f6368]">{space.description}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {space.canEdit && <NewFolder a={a} parentId={null} className={btnOutline} />}
+          {root && (
+            <Link to={`/espacos?espaco=${space.key}`} className={btnOutline}>Gerenciar espaço</Link>
+          )}
+          {space.canEdit && <NewPage spaceKey={space.key} folderId={null} solid />}
+        </div>
+      </div>
+
+      <div className="my-5 h-px bg-[#eef0f2]" />
 
       {space.key === 'home' && (
-        <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {spaces.filter((s) => s.key !== 'home').map((s) => (
-            <li key={s.key}>
-              <Link to={`/${s.key}`} className="block overflow-hidden rounded border border-stone-200 hover:shadow">
-                <span className={`block h-2 ${spaceBg(s.color)}`} />
-                <span className="block p-3">
-                  <span className="block font-medium">{s.name}</span>
-                  {s.description && <span className="mt-1 block text-sm text-stone-600">{s.description}</span>}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        others.length === 0 ? (
+          <p className="mb-6 text-[#5f6368]">Nenhum outro espaço criado ainda.</p>
+        ) : (
+          <ul className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {others.map((s) => (
+              <li key={s.key}>
+                <Link to={`/${s.key}`} className="block overflow-hidden rounded-xl border border-[#e3e5e8] hover:bg-[rgb(60_64_67/0.04)]">
+                  <span className={`block h-1.5 ${spaceBg(s.color)}`} />
+                  <span className="flex items-start gap-3 p-4">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-tint text-accent"><Icon name="folder" /></span>
+                    <span className="min-w-0">
+                      <span className="block font-medium text-[#1d2026]">{s.name}</span>
+                      {s.description && <span className="mt-1 block text-sm text-[#5f6368]">{s.description}</span>}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )
       )}
 
-      <div className="mt-6">
-        {space.canEdit && (
-          <div className="mb-3 flex gap-2">
-            <NewLinks spaceKey={space.key} folderId={null} />
-            <NewFolder a={a} parentId={null} />
-          </div>
-        )}
-        {nodes && <Rows a={a} parentId={null} expand={expandFolderId} />}
-      </div>
+      {nodes && nodes.length === 0 && space.key !== 'home' && (
+        <p className="text-[#5f6368]">Este espaço ainda não tem páginas.</p>
+      )}
+      {nodes && <Rows a={a} parentId={null} expand={expandFolderId} />}
     </article>
   )
 }

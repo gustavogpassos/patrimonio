@@ -120,6 +120,11 @@ export default function Usuarios() {
         .then(([u, s]) => {
           setUsers(u)
           setSetores(s)
+          // The sidebar's "Novo usuário" (or Alt+N) arrives as ?novo=1.
+          if (new URLSearchParams(location.search).get('novo') === '1') {
+            history.replaceState(null, '', location.pathname)
+            if (s.length > 0) setDialog({ kind: 'edit', user: null })
+          }
         })
         .catch((e) => setError(messageFor(e))),
     [],

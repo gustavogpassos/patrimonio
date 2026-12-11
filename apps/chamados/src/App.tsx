@@ -13,7 +13,8 @@ import { parseBRLToCents, todayLocal } from '@/lib/maintenance-fields'
 import { sectorLabel } from '@/lib/sectors'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { BrowserRouter, NavLink, Outlet, Route, Routes } from 'react-router-dom'
+import { PathIcon, Shell } from '@/shell/Shell'
+import { BrowserRouter, Outlet, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 const STATE_LABELS: Record<TicketState, string> = {
   aberto: 'Aberto',
@@ -708,6 +709,14 @@ function ChamadosPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+
+  // The sidebar's "Novo chamado" (or Alt+N) arrives as ?novo=1.
+  useEffect(() => {
+    if (params.get('novo') !== '1') return
+    setCreating(true)
+    setParams({}, { replace: true })
+  }, [params, setParams])
 
   const refresh = useCallback(async () => {
     const data = await api.listTickets()
@@ -769,7 +778,7 @@ function ChamadosPage() {
   const selected = filtered.find((ticket) => ticket.id === selectedId) ?? null
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+    <div className="mx-auto max-w-6xl">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">Chamados</h1>
@@ -960,7 +969,7 @@ function ChamadosPage() {
           }}
         />
       ) : null}
-    </main>
+    </div>
   )
 }
 
@@ -970,62 +979,41 @@ declare module 'react' {
     interface IntrinsicElements {
       'intranet-barra': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement>, HTMLElement> & {
         app: string
+        menu?: boolean
       }
     }
   }
 }
 
-// sidebar rows: round pills on small screens, pills flush with the left edge on desktop (shared design)
-function navClass({ isActive }: { isActive: boolean }): string {
-  return `flex min-h-11 shrink-0 items-center gap-4 rounded-full px-4 text-sm whitespace-nowrap transition-colors md:rounded-l-none md:pl-6 ${
-    isActive ? 'bg-tint font-semibold text-accent' : 'text-[#3c4043] hover:bg-[rgb(60_64_67/0.08)]'
-  }`
-}
-
-function NavIcon({ d }: { d: string }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      width="18"
-      height="18"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0 text-accent"
-    >
-      <path d={d} />
-    </svg>
-  )
-}
-
 function AppShell() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   return (
-    <div className="flex min-h-svh flex-col">
-      <intranet-barra app="chamados" />
-      <div className="flex flex-1 flex-col md:flex-row">
-        <aside className="shrink-0 md:w-64">
-          <nav
-            aria-label="Principal"
-            className="flex gap-1 overflow-x-auto px-3 py-2 md:flex-col md:gap-0.5 md:overflow-visible md:pr-3 md:pl-0"
-          >
-            <NavLink to="/" end className={navClass}>
-              <NavIcon d="M2 3h12v8H7l-3 3v-3H2z" />
-              Chamados
-            </NavLink>
-            <NavLink to="/setores" className={navClass}>
-              <NavIcon d="M2 4h4l1 1.5h7V13H2z" />
-              Setores
-            </NavLink>
-          </nav>
-        </aside>
-        <div className="min-w-0 flex-1 bg-white md:mr-4 md:mb-4 md:rounded-2xl">
-          <Outlet />
-        </div>
-      </div>
-    </div>
+    <Shell
+      app="chamados"
+      name="Chamados"
+      primary={{ label: 'Novo chamado', href: `${BASE_PATH}/?novo=1`, go: () => navigate('/?novo=1'), shortcut: 'n' }}
+      items={[
+        {
+          label: 'Chamados',
+          href: `${BASE_PATH}/`,
+          go: () => navigate('/'),
+          icon: <PathIcon d="M2 3h12v8H7l-3 3v-3H2z" />,
+          active: pathname === '/',
+          shortcut: 'c',
+        },
+        {
+          label: 'Setores',
+          href: `${BASE_PATH}/setores`,
+          go: () => navigate('/setores'),
+          icon: <PathIcon d="M2 4h4l1 1.5h7V13H2z" />,
+          active: pathname === '/setores',
+          shortcut: 's',
+        },
+      ]}
+    >
+      <Outlet />
+    </Shell>
   )
 }
 
