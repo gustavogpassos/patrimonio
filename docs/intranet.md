@@ -24,6 +24,7 @@ deploy/compose.yml              Compose da intranet
 deploy/nginx/intranet.conf
 deploy/setup.sh
 deploy/update.sh
+deploy/uninstall.sh             derruba os containers; --apagar-dados apaga também o banco e o .env
 deploy/.env.example
 apps/auth/                       serviço de login (Bun, prefixo /auth)
 docs/intranet.md                este desenho
@@ -154,6 +155,12 @@ CREATE DATABASE auth OWNER auth;
 ```
 
 `deploy/update.sh` faz `git pull` na raiz, `pg_dump` de cada database (ficam as cinco cópias mais recentes em `deploy/backups/`), reconstrói as imagens, sobe de novo e aplica as migrações pendentes. O `.env` e o volume do Postgres permanecem. Se a migração falha, o script para e indica o dump. Não restaura sozinho.
+
+Desinstalar: `sudo bash /opt/intranet/deploy/uninstall.sh` remove os containers e a rede; os dados ficam no volume `intranet_pgdata`. Com `--apagar-dados`, depois de digitar `apagar`, remove também esse volume (todos os databases) e o `deploy/.env`; o código e `deploy/backups/` ficam. Apagar só a pasta `/opt/intranet` não apaga o volume, e uma instalação nova sobre ele não entraria nos databases, porque as senhas do `.env` novo não são as do volume. Por isso o `install.sh` recusa instalar quando acha o volume sem o `.env`. Sem a pasta, o mesmo script roda direto do GitHub:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gustavogpassos/patrimonio/main/deploy/uninstall.sh | sudo bash -s -- --apagar-dados
+```
 
 Ordem de subida: Postgres, auth, patrimônio, wiki e chamados, nginx. Cada serviço tem healthcheck na rota `/api/health` do seu prefixo.
 

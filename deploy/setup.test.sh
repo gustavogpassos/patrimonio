@@ -79,6 +79,8 @@ cat >"$fakebin/docker" <<'FAKE'
 args=("$@")
 joined="${args[*]}"
 if [[ "$joined" == *exec* ]]; then
+  # Like real Compose: exec fails until postgres was started.
+  [[ -f "$(dirname "$0")/pg-up" ]] || { echo 'service "postgres" is not running' >&2; exit 1; }
   for a in "${args[@]}"; do
     if [[ "$a" == --dbname=* ]]; then
       echo "dump ${a#--dbname=}"
@@ -89,6 +91,7 @@ if [[ "$joined" == *exec* ]]; then
   exit 1
 fi
 if [[ "$joined" == *up* ]] && [[ "$joined" == *-d* ]]; then
+  [[ "${args[-1]}" == postgres ]] && touch "$(dirname "$0")/pg-up"
   exit 0
 fi
 if [[ "$joined" == *ps* ]]; then
