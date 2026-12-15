@@ -87,6 +87,7 @@ export async function startChamados(env: Record<string, string>) {
   }
   return {
     port,
+    dbPath: join(dbDir, 'chamados.db'),
     base: `http://127.0.0.1:${port}/chamados`,
     async stop() {
       proc.kill()

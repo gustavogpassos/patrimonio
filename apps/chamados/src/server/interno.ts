@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { WHATSAPP_AUTHOR_PREFIX, titleFromDescription } from '@/lib/whatsapp'
 import { getSector, listSectors } from '@/server/db/sectors'
-import { createTicket } from '@/server/db/tickets'
+import { createTicket, getTicketForAuthor, listRecentTicketsByAuthor } from '@/server/db/tickets'
 
 const sha = (v: string) => createHash('sha256').update(v).digest()
 
@@ -60,6 +60,19 @@ export async function handleInterno(req: Request, url: URL): Promise<Response> {
       serviceProvider: null,
     })
     return Response.json(ticket, { status: 201 })
+  }
+
+  const detail = /^\/api\/interno\/whatsapp\/chamados\/(\d+)$/.exec(path)
+  if ((detail || path === '/api/interno/whatsapp/chamados') && method === 'GET') {
+    const phone = url.searchParams.get('phone')?.trim() ?? ''
+    if (phone.length < 1 || phone.length > 64) return bad('Informe o telefone.')
+    const author = `${WHATSAPP_AUTHOR_PREFIX}${phone}`
+    if (!detail) {
+      return Response.json({ tickets: await listRecentTicketsByAuthor(author, new Date()) })
+    }
+    const ticket = await getTicketForAuthor(Number(detail[1]), author)
+    if (!ticket) return new Response('Chamado não encontrado.', { status: 404 })
+    return Response.json(ticket)
   }
 
   return new Response('Not Found', { status: 404 })

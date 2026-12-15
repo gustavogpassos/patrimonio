@@ -299,7 +299,8 @@ export async function updateTicket(
     const sql = getPostgres()
     await sql`
       UPDATE tickets
-      SET state = ${state}, assignee = ${assignee}
+      SET state = ${state}, assignee = ${assignee},
+        state_changed_at = CASE WHEN state != ${state} THEN ${new Date().toISOString()}::text ELSE state_changed_at END
       WHERE id = ${id}
     `
     const updated = await getTicketById(id)
@@ -318,8 +319,10 @@ export async function updateTicket(
 
   const connection = getSqlite()
   connection
-    .prepare('UPDATE tickets SET state = ?, assignee = ? WHERE id = ?')
-    .run(state, assignee, id)
+    .prepare(
+      'UPDATE tickets SET state = ?, assignee = ?, state_changed_at = CASE WHEN state != ? THEN ? ELSE state_changed_at END WHERE id = ?',
+    )
+    .run(state, assignee, state, new Date().toISOString(), id)
   const updated = await getTicketById(id)
   if (!updated) return null
   return {
@@ -362,4 +365,68 @@ export async function addComment(
     )
     .get(id) as Record<string, unknown>
   return mapComment(row)
+}
+
+const CLOSED_WINDOW_MS = 7 * 86_400_000
+
+export async function listRecentTicketsByAuthor(
+  author: string,
+  now: Date,
+): Promise<{ id: number; title: string; state: TicketState; created_at: string }[]> {
+  const cutoff = new Date(now.getTime() - CLOSED_WINDOW_MS).toISOString()
+  const rows = usePostgres()
+    ? await getPostgres()`
+        SELECT id, title, state, created_at FROM tickets
+        WHERE author = ${author}
+          AND (state IN ('aberto', 'em_andamento') OR COALESCE(state_changed_at, created_at) >= ${cutoff})
+        ORDER BY id DESC LIMIT 5`
+    : getSqlite()
+        .prepare(
+          `SELECT id, title, state, created_at FROM tickets
+           WHERE author = ?
+             AND (state IN ('aberto', 'em_andamento') OR COALESCE(state_changed_at, created_at) >= ?)
+           ORDER BY id DESC LIMIT 5`,
+        )
+        .all(author, cutoff)
+  return (Array.from(rows) as Record<string, unknown>[]).map((r) => ({
+    id: Number(r.id),
+    title: String(r.title),
+    state: String(r.state) as TicketState,
+    created_at: String(r.created_at),
+  }))
+}
+
+export async function getTicketForAuthor(
+  id: number,
+  author: string,
+): Promise<{
+  id: number
+  title: string
+  state: TicketState
+  sector: string | null
+  created_at: string
+  comments: { body: string; created_at: string }[]
+} | null> {
+  const ticket = await getTicketById(id)
+  if (!ticket || ticket.author !== author) return null
+  const rows = usePostgres()
+    ? await getPostgres()`
+        SELECT body, created_at FROM comments
+        WHERE ticket_id = ${id} AND visible_to_author ORDER BY id DESC LIMIT 3`
+    : getSqlite()
+        .prepare(
+          'SELECT body, created_at FROM comments WHERE ticket_id = ? AND visible_to_author = 1 ORDER BY id DESC LIMIT 3',
+        )
+        .all(id)
+  const comments = (Array.from(rows) as Record<string, unknown>[])
+    .map((r) => ({ body: String(r.body), created_at: String(r.created_at) }))
+    .reverse()
+  return {
+    id: ticket.id,
+    title: ticket.title,
+    state: ticket.state,
+    sector: ticket.sector,
+    created_at: ticket.created_at,
+    comments,
+  }
 }

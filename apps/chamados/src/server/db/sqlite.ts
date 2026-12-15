@@ -21,6 +21,7 @@ const MAINTENANCE_COLUMNS: { name: string; type: string }[] = [
   { name: 'sector', type: 'TEXT' },
   { name: 'sector_id', type: 'INTEGER' },
   { name: 'author_name', type: 'TEXT' },
+  { name: 'state_changed_at', type: 'TEXT' },
 ]
 
 function ensureColumns(connection: Database, table: string, columns: { name: string; type: string }[]) {

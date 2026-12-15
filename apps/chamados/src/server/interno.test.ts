@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
 import { authHeaders, startChamados } from './test-helpers'
 
 const attend = authHeaders(['chamados', 'chamados-atender'], 'carla')
@@ -112,6 +113,75 @@ describe('internal WhatsApp API', () => {
     }
     const ticket = list.find((t) => t.id === id)!
     expect(ticket.comments.map((c) => c.visibleToAuthor)).toEqual([false, true])
+  })
+
+  const P1 = '5511900000001'
+  const P2 = '5511900000002'
+  const lookup = (phone?: string, id?: number) =>
+    fetch(
+      `${base}/api/interno/whatsapp/chamados${id ? `/${id}` : ''}${phone === undefined ? '' : `?phone=${encodeURIComponent(phone)}`}`,
+      { headers: bearer },
+    )
+  const mk = async (phone: string, description: string) =>
+    ((await (await create({ phone, sectorId: sectors.TI, description })).json()) as { id: number }).id
+  const patch = (id: number, state: string) =>
+    fetch(`${base}/api/tickets/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...attend },
+      body: JSON.stringify({ state }),
+    })
+  const comment = (id: number, body: string, visibleToAuthor: boolean) =>
+    fetch(`${base}/api/tickets/${id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...attend },
+      body: JSON.stringify({ body, visibleToAuthor }),
+    })
+
+  test('lists open tickets plus recently closed, max 5, newest first', async () => {
+    const ids: number[] = []
+    for (let i = 0; i < 7; i++) ids.push(await mk(P1, `Chamado ${i}`))
+    await patch(ids[0], 'cancelado')
+    const { tickets } = (await (await lookup(P1)).json()) as { tickets: { id: number }[] }
+    expect(tickets.map((t) => t.id)).toEqual(ids.slice(2).reverse())
+    expect(tickets).toHaveLength(5)
+  })
+
+  test('closed more than 7 days ago is not listed', async () => {
+    const phone = '5511900000003'
+    const id = await mk(phone, 'Antigo')
+    await patch(id, 'resolvido')
+    const old = new Date(Date.now() - 8 * 86_400_000).toISOString()
+    const db = new Database(srv.dbPath)
+    db.prepare('UPDATE tickets SET state_changed_at = ? WHERE id = ?').run(old, id)
+    db.close()
+    expect(((await (await lookup(phone)).json()) as { tickets: unknown[] }).tickets).toEqual([])
+  })
+
+  test('other numbers tickets are not listed', async () => {
+    expect(await (await lookup(P2)).json()).toEqual({ tickets: [] })
+  })
+
+  test('detail shows only the last 3 visible comments, oldest first', async () => {
+    const id = await mk(P2, 'Com comentarios')
+    for (const c of ['c1', 'c2']) await comment(id, c, true)
+    await comment(id, 'interno', false)
+    for (const c of ['c3', 'c4']) await comment(id, c, true)
+    const res = await lookup(P2, id)
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { comments: { body: string }[]; sector: string }
+    expect(body.comments.map((c) => c.body)).toEqual(['c2', 'c3', 'c4'])
+    expect(body.sector).toBe('TI')
+  })
+
+  test('detail with another phone is 404', async () => {
+    const id = await mk(P2, 'Alheio')
+    expect((await lookup(P1, id)).status).toBe(404)
+    expect((await lookup(P2, 999999)).status).toBe(404)
+  })
+
+  test('missing phone is 400', async () => {
+    expect((await lookup()).status).toBe(400)
+    expect((await lookup(undefined, 1)).status).toBe(400)
   })
 
   test('inactive sector, missing description or missing phone: 400', async () => {
