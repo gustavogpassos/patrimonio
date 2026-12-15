@@ -140,10 +140,11 @@ describe('internal WhatsApp API', () => {
   test('lists open tickets plus recently closed, max 5, newest first', async () => {
     const ids: number[] = []
     for (let i = 0; i < 7; i++) ids.push(await mk(P1, `Chamado ${i}`))
-    await patch(ids[0], 'cancelado')
-    const { tickets } = (await (await lookup(P1)).json()) as { tickets: { id: number }[] }
+    await patch(ids[5], 'cancelado')
+    const { tickets } = (await (await lookup(P1)).json()) as { tickets: { id: number; state: string }[] }
     expect(tickets.map((t) => t.id)).toEqual(ids.slice(2).reverse())
     expect(tickets).toHaveLength(5)
+    expect(tickets.find((t) => t.id === ids[5])?.state).toBe('cancelado')
   })
 
   test('closed more than 7 days ago is not listed', async () => {

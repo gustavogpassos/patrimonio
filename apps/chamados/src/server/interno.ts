@@ -70,7 +70,8 @@ export async function handleInterno(req: Request, url: URL): Promise<Response> {
     if (!detail) {
       return Response.json({ tickets: await listRecentTicketsByAuthor(author, new Date()) })
     }
-    const ticket = await getTicketForAuthor(Number(detail[1]), author)
+    const id = Number(detail[1])
+    const ticket = Number.isSafeInteger(id) ? await getTicketForAuthor(id, author) : null
     if (!ticket) return new Response('Chamado não encontrado.', { status: 404 })
     return Response.json(ticket)
   }
