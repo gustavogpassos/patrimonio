@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { authHeaders, startChamados } from './test-helpers'
+import { authHeaders, freePort, startChamados } from './test-helpers'
 
 const attend = authHeaders(['chamados', 'chamados-atender'], 'carla')
 const bearer = { Authorization: 'Bearer tok-test' }
@@ -264,4 +264,140 @@ describe('internal WhatsApp API without token configured', () => {
     const res = await fetch(`${srv.base}/api/interno/whatsapp/setores`, { headers: bearer })
     expect(res.status).toBe(503)
   })
+})
+
+type Notice = { authorization: string | null; body: Record<string, unknown> }
+
+// One stub for the WhatsApp manager; later tasks add the connection routes here.
+function startManagerStub() {
+  const notices: Notice[] = []
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(req) {
+      const path = new URL(req.url).pathname
+      if (req.method === 'POST' && path === '/whatsapp/api/interno/avisos') {
+        notices.push({ authorization: req.headers.get('authorization'), body: await req.json() })
+        return new Response(null, { status: 204 })
+      }
+      return new Response('not found', { status: 404 })
+    },
+  })
+  const waitForNotices = async (n: number, ms = 2000) => {
+    const deadline = Date.now() + ms
+    while (notices.length < n && Date.now() < deadline) await Bun.sleep(20)
+    return notices
+  }
+  return { notices, url: `http://127.0.0.1:${server.port}`, waitForNotices, stop: () => server.stop(true) }
+}
+
+describe('notices to the WhatsApp manager', () => {
+  let stub: ReturnType<typeof startManagerStub>
+  let srv: Awaited<ReturnType<typeof startChamados>>
+  let sectorId: number
+
+  const mkWhatsapp = async (description: string) => {
+    const res = await fetch(`${srv.base}/api/interno/whatsapp/chamados`, {
+      method: 'POST',
+      headers: jsonBearer,
+      body: JSON.stringify({ phone: '5511900000003', sectorId, description }),
+    })
+    return ((await res.json()) as { id: number }).id
+  }
+  const patch = (id: number, body: Record<string, unknown>) =>
+    fetch(`${srv.base}/api/tickets/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...attend },
+      body: JSON.stringify(body),
+    })
+  const comment = (id: number, body: Record<string, unknown>) =>
+    fetch(`${srv.base}/api/tickets/${id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...attend },
+      body: JSON.stringify(body),
+    })
+
+  beforeAll(async () => {
+    stub = startManagerStub()
+    srv = await startChamados({ WHATSAPP_INTERNAL_TOKEN: 'tok-test', WHATSAPP_URL: stub.url })
+    sectorId = (await seedSectors(srv.base)).TI
+  }, 30_000)
+  afterAll(() => {
+    srv?.stop()
+    stub?.stop()
+  })
+
+  test('state change on a WhatsApp ticket sends a notice', async () => {
+    const id = await mkWhatsapp('Toner acabou')
+    expect((await patch(id, { state: 'em_andamento' })).status).toBe(200)
+    const got = await stub.waitForNotices(1)
+    expect(got[0].authorization).toBe('Bearer tok-test')
+    expect(got[0].body).toEqual({
+      phone: '5511900000003',
+      ticketId: id,
+      title: 'Toner acabou',
+      state: 'em_andamento',
+      comment: null,
+    })
+  })
+
+  test('visible comment sends a notice with the comment; internal comment sends nothing', async () => {
+    const id = await mkWhatsapp('Mouse quebrado')
+    const before = stub.notices.length
+    expect((await comment(id, { body: 'nota interna', visibleToAuthor: false })).status).toBe(201)
+    expect((await comment(id, { body: 'troquei o toner', visibleToAuthor: true })).status).toBe(201)
+    const got = await stub.waitForNotices(before + 1)
+    expect(got[before].body).toMatchObject({ ticketId: id, state: 'aberto', comment: 'troquei o toner' })
+    await Bun.sleep(500)
+    expect(stub.notices.length).toBe(before + 1)
+  })
+
+  test('PATCH that does not change state sends nothing', async () => {
+    const id = await mkWhatsapp('Teclado')
+    const before = stub.notices.length
+    expect((await patch(id, { assignee: 'carla' })).status).toBe(200)
+    expect((await patch(id, { state: 'aberto' })).status).toBe(200)
+    await Bun.sleep(500)
+    expect(stub.notices.length).toBe(before)
+  })
+
+  test('tickets not from WhatsApp send nothing', async () => {
+    const res = await fetch(`${srv.base}/api/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(['chamados'], 'ana') },
+      body: JSON.stringify({ title: 'Do Ana', description: 'x', priority: 'media', sectorId }),
+    })
+    expect(res.status).toBe(201)
+    const { id } = (await res.json()) as { id: number }
+    const before = stub.notices.length
+    expect((await patch(id, { state: 'em_andamento' })).status).toBe(200)
+    expect((await comment(id, { body: 'oi', visibleToAuthor: true })).status).toBe(201)
+    await Bun.sleep(500)
+    expect(stub.notices.length).toBe(before)
+  })
+
+  test('manager down does not block TI', async () => {
+    const dead = await startChamados({
+      WHATSAPP_INTERNAL_TOKEN: 'tok-test',
+      WHATSAPP_URL: `http://127.0.0.1:${await freePort()}`,
+    })
+    try {
+      const s = (await seedSectors(dead.base)).TI
+      const created = await fetch(`${dead.base}/api/interno/whatsapp/chamados`, {
+        method: 'POST',
+        headers: jsonBearer,
+        body: JSON.stringify({ phone: '5511900000003', sectorId: s, description: 'Sem rede' }),
+      })
+      const { id } = (await created.json()) as { id: number }
+      const h = { 'Content-Type': 'application/json', ...attend }
+      expect(
+        (await fetch(`${dead.base}/api/tickets/${id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ state: 'resolvido' }) })).status,
+      ).toBe(200)
+      expect(
+        (await fetch(`${dead.base}/api/tickets/${id}/comments`, { method: 'POST', headers: h, body: JSON.stringify({ body: 'x', visibleToAuthor: true }) })).status,
+      ).toBe(201)
+    } finally {
+      dead.stop()
+    }
+  }, 30_000)
 })

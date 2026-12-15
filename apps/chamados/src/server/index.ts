@@ -28,6 +28,8 @@ import {
 import { openPostgres, usesPostgres } from '@/server/db/postgres'
 import { getSqlite } from '@/server/db/sqlite'
 import { handleInterno } from '@/server/interno'
+import { notifyWhatsapp } from '@/server/whatsapp-notify'
+import { whatsappPhone } from '@/lib/whatsapp'
 import { actorFromHeaders, type Actor } from '@/server/actor'
 import { hasGroup } from '@/server/session'
 
@@ -266,9 +268,14 @@ async function handleApi(
           patch.assignee = body.assignee
         }
       }
+      const before = patch.state ? await getTicketById(id) : null
       const updated = await updateTicket(id, patch)
       if (!updated) {
         return new Response('Chamado não encontrado.', { status: 404 })
+      }
+      const phone = before && patch.state !== before.state ? whatsappPhone(updated.author) : null
+      if (phone) {
+        notifyWhatsapp({ phone, ticketId: id, title: updated.title, state: updated.state, comment: null })
       }
       return json(updated)
     }
@@ -308,6 +315,10 @@ async function handleApi(
       )
       if (!comment) {
         return new Response('Chamado não encontrado.', { status: 404 })
+      }
+      const phone = body.visibleToAuthor === true ? whatsappPhone(ticket.author) : null
+      if (phone) {
+        notifyWhatsapp({ phone, ticketId: id, title: ticket.title, state: ticket.state, comment: text })
       }
       return json(comment, 201)
     }
