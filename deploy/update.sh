@@ -16,6 +16,10 @@ if [[ "${INTRANET_SKIP_PULL:-}" != 1 ]]; then
   git -C "$ROOT" pull --ff-only
 fi
 
+# Postgres may be down (reboot, or an install that stopped after writing .env);
+# start it before dumping. Creates the databases on a fresh volume.
+"${COMPOSE[@]}" up -d --wait --wait-timeout 120 postgres
+
 mkdir -p "$DEPLOY/backups"
 stamp="$(date +%Y%m%d%H%M%S)"
 for db in auth wiki patrimonio chamados; do
