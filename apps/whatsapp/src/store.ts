@@ -31,6 +31,10 @@ export type Store = {
     sentAt: Date
   }): Promise<boolean>
   isBotMessage(messageId: string): Promise<boolean>
+  // attaches an already recorded message to a conversation
+  link(messageId: string, conversationId: number): Promise<void>
+  // forgets a recorded message so Evolution's redelivery is handled again
+  unrecord(messageId: string): Promise<void>
 }
 
 type Row = {
@@ -119,6 +123,12 @@ export async function postgresStore(sql: SQL): Promise<Store> {
     async isBotMessage(messageId) {
       const rows = await sql`SELECT 1 FROM messages WHERE whatsapp_message_id = ${messageId} AND direction = 'bot'`
       return rows.length > 0
+    },
+    async link(messageId, conversationId) {
+      await sql`UPDATE messages SET conversation_id = ${conversationId} WHERE whatsapp_message_id = ${messageId}`
+    },
+    async unrecord(messageId) {
+      await sql`DELETE FROM messages WHERE whatsapp_message_id = ${messageId}`
     },
   }
 }

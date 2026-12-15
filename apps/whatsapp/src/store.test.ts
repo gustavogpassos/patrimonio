@@ -45,3 +45,14 @@ test.skipIf(!url)('record returns false for a repeated message id; isBotMessage'
   expect(await store.isBotMessage(m.messageId)).toBe(true)
   expect(await store.isBotMessage('unknown')).toBe(false)
 })
+
+test.skipIf(!url)('link attaches a message to a conversation; unrecord lets it be recorded again', async () => {
+  const c = await store.open(`${phone}l`, 'Ana', T, { step: 'menu' })
+  const m = { conversationId: null, direction: 'in' as const, messageId: `${phone}-l`, kind: 'texto' as const, body: 'oi', sentAt: T }
+  expect(await store.record(m)).toBe(true)
+  await store.link(m.messageId, c.id)
+  const rows = await sql`SELECT conversation_id FROM messages WHERE whatsapp_message_id = ${m.messageId}`
+  expect(rows[0].conversation_id).toBe(c.id)
+  await store.unrecord(m.messageId)
+  expect(await store.record(m)).toBe(true)
+})

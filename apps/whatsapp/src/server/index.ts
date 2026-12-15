@@ -17,6 +17,7 @@ function tokenMatches(header: string | null, expected: string | undefined): bool
 
 const env = process.env
 const fakes = env.WHATSAPP_TEST_FAKES === '1'
+if (!env.WHATSAPP_WEBHOOK_TOKEN) throw new Error('WHATSAPP_WEBHOOK_TOKEN is required')
 const log = (msg: string, e?: unknown) => console.error(`[whatsapp] ${msg}`, e ?? '')
 
 const fakeEvolution: Evolution = {

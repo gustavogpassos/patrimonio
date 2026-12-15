@@ -1,6 +1,6 @@
 import type { Chamados } from './chamados'
 import { isClosingPhrase, decide } from './conversation/rules'
-import { startMenu, stepFlow, type FlowResult } from './conversation/flows'
+import { startMenu, stepFlow } from './conversation/flows'
 import type { Evolution } from './evolution/client'
 import type { InboundEvent } from './evolution/parse'
 import { avisoText } from './messages'
@@ -28,6 +28,7 @@ async function say(deps: Deps, phone: string, conversationId: number | null, tex
 }
 
 export function handleInbound(event: InboundEvent, deps: Deps): Promise<void> {
+  if (!event.messageId) return Promise.resolve() // nothing to dedupe on
   return serial(event.phone, () => (event.fromMe ? fromAttendant(event, deps) : fromContact(event, deps)))
 }
 
@@ -64,35 +65,44 @@ async function fromContact(event: InboundEvent, deps: Deps): Promise<void> {
   })
   if (!fresh) return
 
-  if (decision.action === 'abrir') {
-    if (decision.fechar) await store.close(latest!.id, decision.fechar, at)
-    await openMenu(deps, event)
-    return
+  // Until state is persisted, a failure forgets the message so Evolution's redelivery is handled again.
+  let persisted = false
+  try {
+    if (decision.action === 'abrir') {
+      if (decision.fechar) await store.close(latest!.id, decision.fechar, at)
+      const menu = startMenu(event.contactName)
+      const c = await store.open(event.phone, event.contactName, at, menu.data)
+      await store.link(event.messageId, c.id)
+      try {
+        await say(deps, event.phone, c.id, menu.replies)
+      } catch (e) {
+        // the user never saw the menu: do not leave a conversation waiting for an answer
+        await store.close(c.id, 'falha', at).catch(() => {})
+        throw e
+      }
+      return
+    }
+    if (decision.action === 'silencio') {
+      await store.update(latest!.id, { lastMessageAt: at })
+      return
+    }
+    const result = await stepFlow(
+      latest!.data,
+      { kind: event.kind, text: event.text, messageId: event.messageId, phone: event.phone, contactName: event.contactName },
+      { chamados: deps.chamados, downloadPhoto: (id) => deps.evolution.downloadMedia(id) },
+    )
+    // state first: a ticket may already exist, and a retry must not create a second one
+    await store.update(latest!.id, { data: result.data, state: result.state, ticketId: result.ticketId, lastMessageAt: at })
+    if (result.close) await store.close(latest!.id, result.close, at)
+    const menu = result.reopenMenu ? startMenu(event.contactName) : null
+    const reopened = menu ? await store.open(event.phone, event.contactName, at, menu.data) : null
+    persisted = true
+    await say(deps, event.phone, latest!.id, result.replies)
+    if (reopened) await say(deps, event.phone, reopened.id, menu!.replies)
+  } catch (e) {
+    if (!persisted) await store.unrecord(event.messageId).catch(() => {})
+    throw e
   }
-  if (decision.action === 'silencio') {
-    await store.update(latest!.id, { lastMessageAt: at })
-    return
-  }
-  const result = await stepFlow(
-    latest!.data,
-    { kind: event.kind, text: event.text, messageId: event.messageId, phone: event.phone, contactName: event.contactName },
-    { chamados: deps.chamados, downloadPhoto: (id) => deps.evolution.downloadMedia(id) },
-  )
-  await apply(deps, event, latest!.id, result)
-}
-
-async function openMenu(deps: Deps, event: InboundEvent): Promise<void> {
-  const menu = startMenu(event.contactName)
-  const c = await deps.store.open(event.phone, event.contactName, event.sentAt, menu.data)
-  await say(deps, event.phone, c.id, menu.replies)
-}
-
-async function apply(deps: Deps, event: InboundEvent, id: number, r: FlowResult): Promise<void> {
-  const { store } = deps
-  await say(deps, event.phone, id, r.replies)
-  await store.update(id, { data: r.data, state: r.state, ticketId: r.ticketId, lastMessageAt: event.sentAt })
-  if (r.close) await store.close(id, r.close, event.sentAt)
-  if (r.reopenMenu) await openMenu(deps, event)
 }
 
 export function handleNotice(

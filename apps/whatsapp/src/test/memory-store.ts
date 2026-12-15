@@ -41,5 +41,12 @@ export function memoryStore(): Store & { conversations: Conversation[]; messages
     async isBotMessage(messageId) {
       return messages.some((x) => x.messageId === messageId && x.direction === 'bot')
     },
+    async link(messageId, conversationId) {
+      messages.find((x) => x.messageId === messageId)!.conversationId = conversationId
+    },
+    async unrecord(messageId) {
+      const i = messages.findIndex((x) => x.messageId === messageId)
+      if (i >= 0) messages.splice(i, 1)
+    },
   }
 }

@@ -9,7 +9,7 @@ import * as m from './messages'
 const sectors = [{ id: 1, name: 'TI' }, { id: 2, name: 'Financeiro' }]
 const T0 = Date.parse('2026-12-15T12:00:00Z')
 
-function setup() {
+function setup(failSends = 0) {
   const store = memoryStore()
   const sent: { phone: string; text: string }[] = []
   let ids = 0
@@ -17,7 +17,10 @@ function setup() {
     ensureInstance: async () => {},
     connection: async () => ({ state: 'conectado', qr: null }),
     logout: async () => {},
-    sendText: async (phone, text) => (sent.push({ phone, text }), `B${++ids}`),
+    sendText: async (phone, text) => {
+      if (failSends > 0 && failSends-- > 0) throw new Error('evolution down')
+      return (sent.push({ phone, text }), `B${++ids}`)
+    },
     downloadMedia: async () => ({ contentType: 'image/jpeg', data: new Uint8Array([1]) }),
   }
   const chamados: Chamados = {
@@ -139,4 +142,58 @@ test('notice without an open conversation opens nothing', async () => {
   expect(sent).toHaveLength(1)
   expect(store.conversations).toHaveLength(1)
   expect(store.messages.at(-1)!.conversationId).toBeNull()
+})
+
+test('opening message belongs to the conversation it opened', async () => {
+  const { deps, store, msg } = setup()
+  const e = msg('551', 'oi')
+  await handleInbound(e, deps)
+  expect(store.messages.find((x) => x.messageId === e.messageId)!.conversationId).toBe(1)
+})
+
+test('failed menu send: redelivery is handled, the dead conversation is closed', async () => {
+  const { deps, store, sent, msg } = setup(1)
+  const e = msg('551', 'oi')
+  await expect(handleInbound(e, deps)).rejects.toThrow('evolution down')
+  expect(store.conversations[0]).toMatchObject({ state: 'encerrada', closeReason: 'falha' })
+  await handleInbound(e, deps)
+  expect(sent.map((s) => s.text)).toEqual([m.menuText('Maria')])
+  expect(store.conversations[1]!.state).toBe('em_fluxo')
+})
+
+test('flow failure before persisting: redelivery is handled', async () => {
+  const { deps, sent, msg } = setup()
+  await handleInbound(msg('551', 'oi'), deps)
+  let fail = true
+  deps.chamados.sectors = async () => {
+    if (fail) throw new Error('boom')
+    return sectors
+  }
+  const e = msg('551', '1')
+  await expect(handleInbound(e, deps)).rejects.toThrow('boom')
+  fail = false
+  await handleInbound(e, deps)
+  expect(sent.at(-1)!.text).toBe(m.sectorsText(sectors))
+})
+
+test('state is persisted before replies are sent: failed send does not allow a second ticket', async () => {
+  const { deps, store, msg } = setup()
+  let created = 0
+  deps.chamados.createTicket = async () => ({ id: ++created })
+  await handleInbound(msg('551', 'oi'), deps)
+  await handleInbound(msg('551', '1'), deps)
+  await handleInbound(msg('551', '1'), deps)
+  await handleInbound(msg('551', 'impressora'), deps)
+  const failing = { ...deps, evolution: { ...deps.evolution, sendText: async () => { throw new Error('down') } } }
+  const e = msg('551', '1')
+  await expect(handleInbound(e, failing)).rejects.toThrow('down')
+  expect(store.conversations[0]).toMatchObject({ state: 'encerrada', closeReason: 'protocolo', ticketId: 1 })
+  await handleInbound(e, deps) // redelivery
+  expect(created).toBe(1)
+})
+
+test('event without message id is ignored', async () => {
+  const { deps, store, msg } = setup()
+  await handleInbound(msg('551', 'oi', { messageId: '' }), deps)
+  expect(store.conversations).toHaveLength(0)
 })
