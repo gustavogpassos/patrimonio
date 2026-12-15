@@ -117,6 +117,8 @@ export const api = {
     request<{ ok: boolean }>(`/api/sectors/${id}`, { method: 'DELETE' }),
   searchEquipment: (q: string) =>
     request<{ items: EquipmentHit[] }>(`/api/equipment?q=${encodeURIComponent(q)}`),
+  whatsappConnection: () => request<{ state: string; qr: string | null }>('/api/whatsapp/conexao'),
+  whatsappDisconnect: () => request<void>('/api/whatsapp/conexao/desconectar', { method: 'POST' }),
   listTickets: () => request<TicketsResponse>('/api/tickets'),
   createTicket: (data: {
     title: string

@@ -271,6 +271,7 @@ type Notice = { authorization: string | null; body: Record<string, unknown> }
 // One stub for the WhatsApp manager; later tasks add the connection routes here.
 function startManagerStub() {
   const notices: Notice[] = []
+  const disconnects: (string | null)[] = []
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
@@ -280,6 +281,16 @@ function startManagerStub() {
         notices.push({ authorization: req.headers.get('authorization'), body: await req.json() })
         return new Response(null, { status: 204 })
       }
+      if (path.startsWith('/whatsapp/api/interno/conexao')) {
+        if (req.headers.get('authorization') !== 'Bearer tok-test') return new Response('no', { status: 401 })
+        if (req.method === 'GET' && path === '/whatsapp/api/interno/conexao') {
+          return Response.json({ state: 'desconectado', qr: 'data:image/png;base64,AAAA' })
+        }
+        if (req.method === 'POST' && path === '/whatsapp/api/interno/conexao/desconectar') {
+          disconnects.push(req.headers.get('authorization'))
+          return new Response(null, { status: 204 })
+        }
+      }
       return new Response('not found', { status: 404 })
     },
   })
@@ -288,7 +299,7 @@ function startManagerStub() {
     while (notices.length < n && Date.now() < deadline) await Bun.sleep(20)
     return notices
   }
-  return { notices, url: `http://127.0.0.1:${server.port}`, waitForNotices, stop: () => server.stop(true) }
+  return { notices, disconnects, url: `http://127.0.0.1:${server.port}`, waitForNotices, stop: () => server.stop(true) }
 }
 
 describe('notices to the WhatsApp manager', () => {
@@ -400,4 +411,55 @@ describe('notices to the WhatsApp manager', () => {
       dead.stop()
     }
   }, 30_000)
+})
+
+describe('WhatsApp connection proxy', () => {
+  let stub: ReturnType<typeof startManagerStub>
+  let srv: Awaited<ReturnType<typeof startChamados>>
+  const ana = authHeaders(['chamados'], 'ana')
+
+  beforeAll(async () => {
+    stub = startManagerStub()
+    srv = await startChamados({ WHATSAPP_INTERNAL_TOKEN: 'tok-test', WHATSAPP_URL: stub.url })
+  }, 30_000)
+  afterAll(() => {
+    srv?.stop()
+    stub?.stop()
+  })
+
+  test('TI sees the manager connection state', async () => {
+    const res = await fetch(`${srv.base}/api/whatsapp/conexao`, { headers: attend })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ state: 'desconectado', qr: 'data:image/png;base64,AAAA' })
+  })
+
+  test('requester without chamados-atender gets 403', async () => {
+    expect((await fetch(`${srv.base}/api/whatsapp/conexao`, { headers: ana })).status).toBe(403)
+    expect(
+      (await fetch(`${srv.base}/api/whatsapp/conexao/desconectar`, { method: 'POST', headers: ana })).status,
+    ).toBe(403)
+  })
+
+  test('disconnect is forwarded', async () => {
+    const res = await fetch(`${srv.base}/api/whatsapp/conexao/desconectar`, { method: 'POST', headers: attend })
+    expect(res.status).toBe(204)
+    expect(stub.disconnects).toEqual(['Bearer tok-test'])
+  })
+
+  test('manager down: 502', async () => {
+    const dead = await startChamados({
+      WHATSAPP_INTERNAL_TOKEN: 'tok-test',
+      WHATSAPP_URL: `http://127.0.0.1:${await freePort()}`,
+    })
+    try {
+      const res = await fetch(`${dead.base}/api/whatsapp/conexao`, { headers: attend })
+      expect(res.status).toBe(502)
+      expect(await res.text()).toBe('Gerenciador do WhatsApp indisponível.')
+      expect(
+        (await fetch(`${dead.base}/api/whatsapp/conexao/desconectar`, { method: 'POST', headers: attend })).status,
+      ).toBe(502)
+    } finally {
+      dead.stop()
+    }
+  })
 })

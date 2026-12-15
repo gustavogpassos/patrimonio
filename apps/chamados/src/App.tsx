@@ -10,6 +10,7 @@ import {
   type TicketState,
 } from '@/lib/api'
 import { parseBRLToCents, todayLocal } from '@/lib/maintenance-fields'
+import { WhatsappPage } from '@/WhatsappPage'
 import { sectorLabel } from '@/lib/sectors'
 import { whatsappPhone } from '@/lib/whatsapp'
 import { useCallback, useEffect, useState } from 'react'
@@ -1034,6 +1035,9 @@ function AppShell() {
             <NavLink to="/setores" className={navClass}>
               Setores
             </NavLink>
+            <NavLink to="/whatsapp" className={navClass}>
+              WhatsApp
+            </NavLink>
           </nav>
         </div>
       </aside>
@@ -1052,6 +1056,7 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route index element={<ChamadosPage />} />
           <Route path="setores" element={<SetoresPage />} />
+          <Route path="whatsapp" element={<WhatsappPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

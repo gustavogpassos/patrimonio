@@ -195,6 +195,29 @@ async function handleApi(
     })
   }
 
+  if (path === '/api/whatsapp/conexao' || path === '/api/whatsapp/conexao/desconectar') {
+    const disconnect = path.endsWith('/desconectar')
+    if (method !== (disconnect ? 'POST' : 'GET')) return new Response('Método não permitido.', { status: 405 })
+    if (!hasGroup(actor.groups, 'chamados-atender')) {
+      return new Response('Sem permissão.', { status: 403 })
+    }
+    const unavailable = () => new Response('Gerenciador do WhatsApp indisponível.', { status: 502 })
+    const base = process.env.WHATSAPP_URL
+    const token = process.env.WHATSAPP_INTERNAL_TOKEN
+    if (!base || !token) return unavailable()
+    try {
+      const res = await fetch(`${base}/whatsapp/api/interno/conexao${disconnect ? '/desconectar' : ''}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
+      })
+      if (!res.ok) return unavailable()
+      return disconnect ? new Response(null, { status: 204 }) : json(await res.json())
+    } catch {
+      return unavailable()
+    }
+  }
+
   if (path === '/api/sectors' && method === 'POST') {
     if (!hasGroup(actor.groups, 'chamados-atender')) {
       return new Response('Sem permissão para cadastrar setores.', { status: 403 })
