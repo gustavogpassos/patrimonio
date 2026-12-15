@@ -211,7 +211,10 @@ async function handleApi(
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(5000),
       })
-      if (!res.ok) return unavailable()
+      if (!res.ok) {
+        console.warn(`whatsapp manager answered ${res.status} for ${path}`)
+        return unavailable()
+      }
       return disconnect ? new Response(null, { status: 204 }) : json(await res.json())
     } catch {
       return unavailable()

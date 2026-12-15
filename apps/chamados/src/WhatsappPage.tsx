@@ -7,25 +7,36 @@ export function WhatsappPage() {
   const [conn, setConn] = useState<Connection | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // Sequential polling: the next request starts only after the current one settles.
+  const [tick, setTick] = useState(0)
   useEffect(() => {
     let alive = true
-    const load = () =>
-      api
-        .whatsappConnection()
-        .then((c) => alive && (setConn(c), setError(null)))
-        .catch((e: Error) => alive && setError(e.message))
-    load()
-    const timer = setInterval(load, 3000)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    api
+      .whatsappConnection()
+      .then((c) => {
+        if (!alive) return
+        setConn(c)
+        setError(null)
+        timer = setTimeout(() => setTick((t) => t + 1), 3000)
+      })
+      .catch((e: Error) => {
+        if (!alive) return
+        setError(e.message)
+        // 403 is final; anything else may recover.
+        if (e.message !== 'Sem permissão.') timer = setTimeout(() => setTick((t) => t + 1), 3000)
+      })
     return () => {
       alive = false
-      clearInterval(timer)
+      clearTimeout(timer)
     }
-  }, [])
+  }, [tick])
 
   async function disconnect() {
     if (!window.confirm('Desconectar o WhatsApp? Os avisos e o atendimento por WhatsApp ficarão parados.')) return
     try {
       await api.whatsappDisconnect()
+      setTick((t) => t + 1)
     } catch (e) {
       setError((e as Error).message)
     }
