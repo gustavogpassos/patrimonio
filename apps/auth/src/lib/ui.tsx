@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 export const input = 'w-full rounded border border-stone-300 px-2 py-1.5'
 export const btn = 'rounded border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-100 disabled:opacity-50'
-export const btnPrimary = 'rounded bg-stone-900 px-3 py-1.5 text-sm text-white hover:bg-stone-700 disabled:opacity-50'
+export const btnPrimary = 'rounded bg-accent px-3 py-1.5 text-sm text-white hover:bg-accent-hover disabled:opacity-50'
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
