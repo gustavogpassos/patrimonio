@@ -25,6 +25,7 @@ export type CommentRow = {
   authorName: string | null
   body: string
   created_at: string
+  visibleToAuthor: boolean
 }
 
 export type TicketRow = {
@@ -87,6 +88,7 @@ function mapComment(row: Record<string, unknown>): CommentRow {
     authorName: row.author_name == null ? null : String(row.author_name),
     body: String(row.body),
     created_at: String(row.created_at),
+    visibleToAuthor: Boolean(row.visible_to_author),
   }
 }
 
@@ -101,7 +103,7 @@ function commentsForTicketsSqlite(
   }
   const placeholders = ticketIds.map(() => '?').join(', ')
   const stmt = connection.prepare(
-    `SELECT id, ticket_id, author, author_name, body, created_at FROM comments WHERE ticket_id IN (${placeholders}) ORDER BY id ASC`,
+    `SELECT id, ticket_id, author, author_name, body, created_at, visible_to_author FROM comments WHERE ticket_id IN (${placeholders}) ORDER BY id ASC`,
   )
   const rows = stmt.all(...ticketIds) as Record<string, unknown>[]
   for (const row of rows) {
@@ -118,7 +120,7 @@ function commentsForTicketSqlite(
   ticketId: number,
 ): CommentRow[] {
   const stmt = connection.prepare(
-    'SELECT id, ticket_id, author, author_name, body, created_at FROM comments WHERE ticket_id = ? ORDER BY id ASC',
+    'SELECT id, ticket_id, author, author_name, body, created_at, visible_to_author FROM comments WHERE ticket_id = ? ORDER BY id ASC',
   )
   return (stmt.all(ticketId) as Record<string, unknown>[]).map(mapComment)
 }
@@ -215,7 +217,7 @@ export async function listTickets(
     for (const id of idSet) commentsByTicket.set(id, [])
     if (idSet.size > 0) {
       const commentRows = await sql`
-        SELECT id, ticket_id, author, author_name, body, created_at
+        SELECT id, ticket_id, author, author_name, body, created_at, visible_to_author
         FROM comments
         ORDER BY id ASC
       `
@@ -303,7 +305,7 @@ export async function updateTicket(
     const updated = await getTicketById(id)
     if (!updated) return null
     const commentRows = await sql`
-      SELECT id, ticket_id, author, author_name, body, created_at
+      SELECT id, ticket_id, author, author_name, body, created_at, visible_to_author
       FROM comments
       WHERE ticket_id = ${id}
       ORDER BY id ASC
@@ -331,6 +333,7 @@ export async function addComment(
   author: string,
   authorName: string,
   body: string,
+  visibleToAuthor = false,
 ): Promise<CommentRow | null> {
   if (!(await getTicketById(ticketId))) return null
   const createdAt = new Date().toISOString()
@@ -338,9 +341,9 @@ export async function addComment(
   if (usePostgres()) {
     const sql = getPostgres()
     const rows = await sql`
-      INSERT INTO comments (ticket_id, author, author_name, body, created_at)
-      VALUES (${ticketId}, ${author}, ${authorName}, ${body}, ${createdAt})
-      RETURNING id, ticket_id, author, author_name, body, created_at
+      INSERT INTO comments (ticket_id, author, author_name, body, created_at, visible_to_author)
+      VALUES (${ticketId}, ${author}, ${authorName}, ${body}, ${createdAt}, ${visibleToAuthor})
+      RETURNING id, ticket_id, author, author_name, body, created_at, visible_to_author
     `
     const row = Array.isArray(rows) ? rows[0] : rows
     return mapComment(row as Record<string, unknown>)
@@ -349,13 +352,13 @@ export async function addComment(
   const connection = getSqlite()
   const result = connection
     .prepare(
-      'INSERT INTO comments (ticket_id, author, author_name, body, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO comments (ticket_id, author, author_name, body, created_at, visible_to_author) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .run(ticketId, author, authorName, body, createdAt)
+    .run(ticketId, author, authorName, body, createdAt, visibleToAuthor ? 1 : 0)
   const id = Number(result.lastInsertRowid)
   const row = connection
     .prepare(
-      'SELECT id, ticket_id, author, author_name, body, created_at FROM comments WHERE id = ?',
+      'SELECT id, ticket_id, author, author_name, body, created_at, visible_to_author FROM comments WHERE id = ?',
     )
     .get(id) as Record<string, unknown>
   return mapComment(row)

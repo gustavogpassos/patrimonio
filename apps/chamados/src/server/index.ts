@@ -287,12 +287,24 @@ async function handleApi(
       ) {
         return new Response('Chamado não encontrado.', { status: 404 })
       }
-      const body = await parseJson<{ body?: string }>(req)
+      const body = await parseJson<{ body?: string; visibleToAuthor?: unknown }>(req)
       const text = typeof body.body === 'string' ? body.body.trim() : ''
       if (!text) {
         return new Response('Comentário vazio.', { status: 400 })
       }
-      const comment = await addComment(id, actor.id, actor.name, text)
+      if (
+        body.visibleToAuthor !== undefined &&
+        typeof body.visibleToAuthor !== 'boolean'
+      ) {
+        return new Response('visibleToAuthor inválido.', { status: 400 })
+      }
+      const comment = await addComment(
+        id,
+        actor.id,
+        actor.name,
+        text,
+        body.visibleToAuthor === true,
+      )
       if (!comment) {
         return new Response('Chamado não encontrado.', { status: 404 })
       }

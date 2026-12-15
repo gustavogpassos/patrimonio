@@ -90,6 +90,30 @@ describe('internal WhatsApp API', () => {
     expect(((await res.json()) as { authorName: string }).authorName).toBe('5511999998888')
   })
 
+  test('comments are internal by default; visibleToAuthor is opt-in and validated', async () => {
+    const created = await create({
+      phone: '5511977776666',
+      contactName: 'Ana',
+      sectorId: sectors.TI,
+      description: 'Comentarios',
+    })
+    const { id } = (await created.json()) as { id: number }
+    const post = (body: Record<string, unknown>) =>
+      fetch(`${base}/api/tickets/${id}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...attend },
+        body: JSON.stringify(body),
+      })
+    expect((await post({ body: 'interno' })).status).toBe(201)
+    expect((await post({ body: 'publico', visibleToAuthor: true })).status).toBe(201)
+    expect((await post({ body: 'ruim', visibleToAuthor: 'sim' })).status).toBe(400)
+    const { tickets: list } = (await (await fetch(`${base}/api/tickets`, { headers: attend })).json()) as {
+      tickets: { id: number; comments: { visibleToAuthor: boolean }[] }[]
+    }
+    const ticket = list.find((t) => t.id === id)!
+    expect(ticket.comments.map((c) => c.visibleToAuthor)).toEqual([false, true])
+  })
+
   test('inactive sector, missing description or missing phone: 400', async () => {
     const ok = { phone: '5511999998888', sectorId: sectors.TI, description: 'x' }
     expect((await create({ ...ok, sectorId: sectors.Arquivo })).status).toBe(400)

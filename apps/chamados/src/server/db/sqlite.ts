@@ -39,7 +39,10 @@ function configure(connection: Database) {
   connection.exec('PRAGMA journal_mode = WAL')
   connection.exec(SQLITE_SCHEMA)
   ensureColumns(connection, 'tickets', MAINTENANCE_COLUMNS)
-  ensureColumns(connection, 'comments', [{ name: 'author_name', type: 'TEXT' }])
+  ensureColumns(connection, 'comments', [
+  { name: 'author_name', type: 'TEXT' },
+  { name: 'visible_to_author', type: 'INTEGER NOT NULL DEFAULT 0' },
+])
 }
 
 export function openDatabase(path = dbPath): Database {

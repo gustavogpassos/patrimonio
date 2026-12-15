@@ -11,6 +11,7 @@ import {
 } from '@/lib/api'
 import { parseBRLToCents, todayLocal } from '@/lib/maintenance-fields'
 import { sectorLabel } from '@/lib/sectors'
+import { whatsappPhone } from '@/lib/whatsapp'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { BrowserRouter, NavLink, Outlet, Route, Routes } from 'react-router-dom'
@@ -110,6 +111,12 @@ function Field({
   )
 }
 
+function authorLabel(ticket: { author: string; authorName: string | null }): string {
+  const name = ticket.authorName ?? ticket.author
+  const phone = whatsappPhone(ticket.author)
+  return phone ? `${name} · ${phone}` : name
+}
+
 function FinishedSwitch({
   checked,
   onChange,
@@ -163,6 +170,7 @@ function TicketDetail({
 }) {
   const [assignee, setAssignee] = useState(ticket.assignee ?? '')
   const [comment, setComment] = useState('')
+  const [sendToAuthor, setSendToAuthor] = useState(false)
   const [pending, setPending] = useState<'assignee' | 'comment' | 'state' | null>(null)
 
   async function defineAssignee() {
@@ -181,8 +189,9 @@ function TicketDetail({
   async function sendComment() {
     setPending('comment')
     try {
-      await api.addComment(ticket.id, comment)
+      await api.addComment(ticket.id, comment, sendToAuthor)
       setComment('')
+      setSendToAuthor(false)
       await onChanged()
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Erro ao comentar.')
@@ -229,7 +238,7 @@ function TicketDetail({
         </div>
         <div>
           <dt className="text-zinc-500">Autor</dt>
-          <dd className="mt-0.5 text-zinc-900">{ticket.authorName ?? ticket.author}</dd>
+          <dd className="mt-0.5 text-zinc-900">{authorLabel(ticket)}</dd>
         </div>
         <div>
           <dt className="text-zinc-500">Aberto em</dt>
@@ -323,6 +332,7 @@ function TicketDetail({
               <li key={item.id}>
                 <p className="text-sm text-zinc-500">
                   {item.authorName ?? item.author} · {formatWhen(item.created_at)}
+                  {item.visibleToAuthor ? ' · enviado pelo WhatsApp' : ''}
                 </p>
                 <p className="mt-0.5 text-sm leading-6 text-zinc-900 whitespace-pre-wrap">
                   {item.body}
@@ -340,6 +350,16 @@ function TicketDetail({
             placeholder="Escreva um comentário"
             className={textAreaClass}
           />
+          {whatsappPhone(ticket.author) ? (
+            <label className="flex items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                checked={sendToAuthor}
+                onChange={(e) => setSendToAuthor(e.target.checked)}
+              />
+              Enviar para quem abriu (WhatsApp)
+            </label>
+          ) : null}
           <div>
             <button
               type="button"
@@ -756,7 +776,7 @@ function ChamadosPage() {
       `ch-${ticket.id}`,
       ticket.title,
       ticket.description,
-      ticket.authorName ?? ticket.author,
+      authorLabel(ticket),
       ticket.assignee ?? '',
       ticket.asset_tag ?? '',
       ticket.problem ?? '',
@@ -920,7 +940,7 @@ function ChamadosPage() {
                       {priorityLabel(ticket.priority)}
                     </Badge>
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{ticket.authorName ?? ticket.author}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{authorLabel(ticket)}</td>
                   <td className="px-3 py-2 whitespace-nowrap text-zinc-600">
                     {formatWhen(ticket.created_at)}
                   </td>
