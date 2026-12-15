@@ -1,5 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { WHATSAPP_AUTHOR_PREFIX, titleFromDescription } from '@/lib/whatsapp'
+import {
+  addAttachment,
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_MAX_PER_TICKET,
+  ATTACHMENT_TYPES,
+  countAttachments,
+} from '@/server/db/attachments'
 import { getSector, listSectors } from '@/server/db/sectors'
 import { createTicket, getTicketForAuthor, listRecentTicketsByAuthor } from '@/server/db/tickets'
 
@@ -74,6 +81,28 @@ export async function handleInterno(req: Request, url: URL): Promise<Response> {
     const ticket = Number.isSafeInteger(id) ? await getTicketForAuthor(id, author) : null
     if (!ticket) return new Response('Chamado não encontrado.', { status: 404 })
     return Response.json(ticket)
+  }
+
+  const upload = /^\/api\/interno\/whatsapp\/chamados\/(\d+)\/anexos$/.exec(path)
+  if (upload && method === 'POST') {
+    const phone = url.searchParams.get('phone')?.trim() ?? ''
+    if (phone.length < 1 || phone.length > 64) return bad('Informe o telefone.')
+    const id = Number(upload[1])
+    const ticket = Number.isSafeInteger(id)
+      ? await getTicketForAuthor(id, `${WHATSAPP_AUTHOR_PREFIX}${phone}`)
+      : null
+    if (!ticket) return new Response('Chamado não encontrado.', { status: 404 })
+    const contentType = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+    if (!ATTACHMENT_TYPES.includes(contentType)) return bad('Envie uma imagem JPEG, PNG ou WebP.')
+    const data = new Uint8Array(await req.arrayBuffer())
+    if (data.byteLength === 0 || data.byteLength > ATTACHMENT_MAX_BYTES) {
+      return bad('A imagem deve ter até 5 MB.')
+    }
+    if ((await countAttachments(id)) >= ATTACHMENT_MAX_PER_TICKET) {
+      return bad('Limite de 5 imagens por chamado.')
+    }
+    const filename = req.headers.get('x-filename')?.trim().slice(0, 200) || null
+    return Response.json(await addAttachment({ ticketId: id, filename, contentType, data }), { status: 201 })
   }
 
   return new Response('Not Found', { status: 404 })

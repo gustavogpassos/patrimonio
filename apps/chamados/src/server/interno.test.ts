@@ -185,6 +185,58 @@ describe('internal WhatsApp API', () => {
     expect((await lookup(undefined, 1)).status).toBe(400)
   })
 
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  const upload = (id: number, phone: string, body: Uint8Array, type = 'image/png', filename?: string) =>
+    fetch(`${base}/api/interno/whatsapp/chamados/${id}/anexos?phone=${phone}`, {
+      method: 'POST',
+      headers: { ...bearer, 'Content-Type': type, ...(filename ? { 'X-Filename': filename } : {}) },
+      body,
+    })
+
+  test('uploads an image and TI downloads the same bytes', async () => {
+    const id = await mk(P1, 'Com foto')
+    const res = await upload(id, P1, png, 'image/png', 'foto.png')
+    expect(res.status).toBe(201)
+    const { id: anexoId } = (await res.json()) as { id: number }
+    const { tickets } = (await (await fetch(`${base}/api/tickets`, { headers: attend })).json()) as {
+      tickets: { id: number; attachments: unknown[] }[]
+    }
+    expect(tickets.find((t) => t.id === id)?.attachments).toEqual([
+      { id: anexoId, filename: 'foto.png', content_type: 'image/png', size: 8 },
+    ])
+    const dl = await fetch(`${base}/api/tickets/${id}/anexos/${anexoId}`, { headers: attend })
+    expect(dl.status).toBe(200)
+    expect(dl.headers.get('content-type')).toBe('image/png')
+    expect(new Uint8Array(await dl.arrayBuffer())).toEqual(png)
+  })
+
+  test('rejects non-image types and files over 5 MB', async () => {
+    const id = await mk(P1, 'Rejeitar')
+    expect((await upload(id, P1, png, 'text/plain')).status).toBe(400)
+    expect((await upload(id, P1, new Uint8Array(5 * 1024 * 1024 + 1), 'image/jpeg')).status).toBe(400)
+    expect((await upload(id, P1, new Uint8Array(5 * 1024 * 1024), 'image/jpeg')).status).toBe(201)
+  })
+
+  test('sixth attachment is rejected', async () => {
+    const id = await mk(P1, 'Muitas fotos')
+    for (let i = 0; i < 5; i++) expect((await upload(id, P1, png)).status).toBe(201)
+    expect((await upload(id, P1, png)).status).toBe(400)
+  })
+
+  test('upload with another phone or unsafe id is 404', async () => {
+    const id = await mk(P1, 'Alheio foto')
+    expect((await upload(id, P2, png)).status).toBe(404)
+    expect((await upload(999999, P1, png)).status).toBe(404)
+    expect((await upload(99999999999999999999 as number, P1, png)).status).toBe(404)
+  })
+
+  test('a user without chamados-atender who is not the author cannot download', async () => {
+    const id = await mk(P1, 'Privado')
+    const { id: anexoId } = (await (await upload(id, P1, png)).json()) as { id: number }
+    const ana = authHeaders(['chamados'], 'ana')
+    expect((await fetch(`${base}/api/tickets/${id}/anexos/${anexoId}`, { headers: ana })).status).toBe(404)
+  })
+
   test('inactive sector, missing description or missing phone: 400', async () => {
     const ok = { phone: '5511999998888', sectorId: sectors.TI, description: 'x' }
     expect((await create({ ...ok, sectorId: sectors.Arquivo })).status).toBe(400)

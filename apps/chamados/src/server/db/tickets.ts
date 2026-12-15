@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import type { MaintenanceFields, MaintenanceType } from '@/lib/maintenance-fields'
+import { listAttachmentMeta, type AttachmentMeta } from './attachments'
 import { getPostgres, usesPostgres } from './postgres'
 import { getSqlite } from './sqlite'
 
@@ -48,7 +49,10 @@ export type TicketRow = {
   sector_id: number | null
 }
 
-export type TicketWithComments = TicketRow & { comments: CommentRow[] }
+export type TicketWithComments = TicketRow & {
+  comments: CommentRow[]
+  attachments: AttachmentMeta[]
+}
 
 function usePostgres(): boolean {
   return usesPostgres()
@@ -155,7 +159,7 @@ export async function createTicket(
     `
     const row = Array.isArray(rows) ? rows[0] : rows
     const ticket = mapTicket(row as Record<string, unknown>)
-    return { ...ticket, comments: [] }
+    return { ...ticket, comments: [], attachments: [] }
   }
 
   const connection = getSqlite()
@@ -187,7 +191,7 @@ export async function createTicket(
   const ticket = connection
     .prepare(`SELECT ${TICKET_COLUMNS} FROM tickets WHERE id = ?`)
     .get(id) as Record<string, unknown>
-  return { ...mapTicket(ticket), comments: [] }
+  return { ...mapTicket(ticket), comments: [], attachments: [] }
 }
 
 export async function listTickets(
@@ -232,9 +236,11 @@ export async function listTickets(
         commentsByTicket.set(comment.ticket_id, list)
       }
     }
+    const attachments = await listAttachmentMeta(tickets.map((t) => t.id))
     return tickets.map((ticket) => ({
       ...ticket,
       comments: commentsByTicket.get(ticket.id) ?? [],
+      attachments: attachments.get(ticket.id) ?? [],
     }))
   }
 
@@ -255,9 +261,11 @@ export async function listTickets(
     connection,
     tickets.map((t) => t.id),
   )
+  const attachments = await listAttachmentMeta(tickets.map((t) => t.id))
   return tickets.map((ticket) => ({
     ...ticket,
     comments: commentsMap.get(ticket.id) ?? [],
+    attachments: attachments.get(ticket.id) ?? [],
   }))
 }
 
@@ -314,7 +322,8 @@ export async function updateTicket(
     const comments = (
       Array.isArray(commentRows) ? commentRows : []
     ).map((row) => mapComment(row as Record<string, unknown>))
-    return { ...updated, comments }
+    const attachments = (await listAttachmentMeta([id])).get(id) ?? []
+    return { ...updated, comments, attachments }
   }
 
   const connection = getSqlite()
@@ -328,6 +337,7 @@ export async function updateTicket(
   return {
     ...updated,
     comments: commentsForTicketSqlite(connection, id),
+    attachments: (await listAttachmentMeta([id])).get(id) ?? [],
   }
 }
 

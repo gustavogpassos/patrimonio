@@ -13,6 +13,7 @@ import {
   saveSector,
   SectorError,
 } from '@/server/db/sectors'
+import { getAttachment } from '@/server/db/attachments'
 import {
   addComment,
   createTicket,
@@ -309,6 +310,29 @@ async function handleApi(
         return new Response('Chamado não encontrado.', { status: 404 })
       }
       return json(comment, 201)
+    }
+  }
+
+  {
+    const match = /^\/api\/tickets\/(\d+)\/anexos\/(\d+)$/.exec(path)
+    if (match && method === 'GET') {
+      const id = Number(match[1])
+      const anexoId = Number(match[2])
+      const ticket =
+        Number.isSafeInteger(id) && Number.isSafeInteger(anexoId)
+          ? await getTicketById(id)
+          : null
+      if (
+        !ticket ||
+        (!hasGroup(actor.groups, 'chamados-atender') && ticket.author !== actor.id)
+      ) {
+        return new Response('Anexo não encontrado.', { status: 404 })
+      }
+      const file = await getAttachment(id, anexoId)
+      if (!file) return new Response('Anexo não encontrado.', { status: 404 })
+      return new Response(file.data, {
+        headers: { 'Content-Type': file.contentType, 'X-Content-Type-Options': 'nosniff' },
+      })
     }
   }
 

@@ -20,6 +20,13 @@ export type Comment = {
 
 export type MaintenanceType = 'preventive' | 'corrective'
 
+export type AttachmentMeta = {
+  id: number
+  filename: string | null
+  content_type: string
+  size: number
+}
+
 export type Ticket = {
   id: number
   title: string
@@ -39,6 +46,7 @@ export type Ticket = {
   sector: string | null
   sector_id: number | null
   comments: Comment[]
+  attachments: AttachmentMeta[]
 }
 
 export type Sector = {

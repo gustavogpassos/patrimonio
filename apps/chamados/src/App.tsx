@@ -322,6 +322,24 @@ function TicketDetail({
         </label>
       ) : null}
 
+      {ticket.attachments.length > 0 ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {ticket.attachments.map((att, i) => {
+            const href = `${BASE_PATH}/api/tickets/${ticket.id}/anexos/${att.id}`
+            return (
+              <a key={att.id} href={href} target="_blank" rel="noreferrer">
+                <img
+                  src={href}
+                  alt={att.filename ?? `Foto ${i + 1}`}
+                  loading="lazy"
+                  className="max-h-24 rounded-lg border border-zinc-200"
+                />
+              </a>
+            )
+          })}
+        </div>
+      ) : null}
+
       <div className="mt-5">
         <h4 className="text-sm font-medium text-zinc-900">Comentários</h4>
         {ticket.comments.length === 0 ? (
