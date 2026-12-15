@@ -1,57 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { createDecipheriv } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { hasGroup } from '@/server/session'
+import { authHeaders, freePort, waitForStdout } from './test-helpers'
 
 const TEST_SESSION_SECRET = Buffer.from(new Uint8Array(32).fill(7)).toString(
   'base64',
 )
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address()
-      if (typeof addr !== 'object' || !addr) {
-        server.close()
-        reject(new Error('could not bind ephemeral port'))
-        return
-      }
-      const { port } = addr
-      server.close((err) => {
-        if (err) reject(err)
-        else resolve(port)
-      })
-    })
-    server.on('error', reject)
-  })
-}
-
-async function waitForStdout(
-  stream: ReadableStream<Uint8Array>,
-  needle: string,
-  timeoutMs: number,
-): Promise<boolean> {
-  const reader = stream.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  const deadline = Date.now() + timeoutMs
-
-  while (Date.now() < deadline) {
-    const { value, done } = await reader.read()
-    if (value) buffer += decoder.decode(value)
-    if (buffer.includes(needle)) {
-      reader.releaseLock()
-      return true
-    }
-    if (done) break
-  }
-
-  reader.releaseLock()
-  return buffer.includes(needle)
-}
 
 function decryptToken(token: string): Record<string, unknown> | null {
   try {
@@ -102,16 +58,6 @@ function startPatrimonioStub() {
       return new Response('Not Found', { status: 404 })
     },
   })
-}
-
-// What nginx forwards after the auth service accepted the session.
-function authHeaders(groups: string[], id: string, name = id): Record<string, string> {
-  return {
-    'X-User-Id': id,
-    'X-User-Login': id,
-    'X-User-Name': encodeURIComponent(name),
-    'X-User-Groups': groups.join(','),
-  }
 }
 
 describe('tickets API', () => {

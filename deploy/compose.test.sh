@@ -238,7 +238,7 @@ done
 blk="$(location_block '= /_auth')"
 grep -q 'internal;' <<<"${blk}" || { echo "FAIL: /_auth is not internal"; exit 1; }
 
-for loc in '^~ /auth/api/check' '^~ /auth/api/interno/'; do
+for loc in '^~ /auth/api/check' '^~ /auth/api/interno/' '^~ /chamados/api/interno/'; do
   blk="$(location_block "${loc}")"
   grep -q 'return 404;' <<<"${blk}" || { echo "FAIL: ${loc} does not return 404"; exit 1; }
 done

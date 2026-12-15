@@ -26,6 +26,7 @@ import {
 } from '@/server/db/tickets'
 import { openPostgres, usesPostgres } from '@/server/db/postgres'
 import { getSqlite } from '@/server/db/sqlite'
+import { handleInterno } from '@/server/interno'
 import { actorFromHeaders, type Actor } from '@/server/actor'
 import { hasGroup } from '@/server/session'
 
@@ -325,6 +326,8 @@ Bun.serve({
 
     if (stripped.startsWith('/api/')) {
       if (stripped === '/api/health' && req.method === 'GET') return json({})
+
+      if (stripped.startsWith('/api/interno/')) return handleInterno(req, url)
 
       const actor = actorFromHeaders(req.headers)
       if (!actor) return new Response('Não autorizado.', { status: 401 })

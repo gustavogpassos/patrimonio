@@ -98,6 +98,7 @@ services:
       PGDATABASE: chamados
       SESSION_SECRET: ${SESSION_SECRET}
       PATRIMONIO_URL: http://patrimonio:8787
+      WHATSAPP_INTERNAL_TOKEN: ${WHATSAPP_INTERNAL_TOKEN:-}
       PORT: "8788"
     networks:
       - intranet
