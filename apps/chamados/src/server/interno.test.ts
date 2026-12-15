@@ -230,6 +230,13 @@ describe('internal WhatsApp API', () => {
     expect((await upload(99999999999999999999 as number, P1, png)).status).toBe(404)
   })
 
+  test('an attachment is not served under another ticket id', async () => {
+    const a = await mk(P1, 'Ticket A')
+    const b = await mk(P1, 'Ticket B')
+    const { id: anexoId } = (await (await upload(a, P1, png)).json()) as { id: number }
+    expect((await fetch(`${base}/api/tickets/${b}/anexos/${anexoId}`, { headers: attend })).status).toBe(404)
+  })
+
   test('a user without chamados-atender who is not the author cannot download', async () => {
     const id = await mk(P1, 'Privado')
     const { id: anexoId } = (await (await upload(id, P1, png)).json()) as { id: number }

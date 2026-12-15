@@ -94,10 +94,11 @@ export async function handleInterno(req: Request, url: URL): Promise<Response> {
     if (!ticket) return new Response('Chamado não encontrado.', { status: 404 })
     const contentType = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     if (!ATTACHMENT_TYPES.includes(contentType)) return bad('Envie uma imagem JPEG, PNG ou WebP.')
+    const declared = Number(req.headers.get('content-length'))
+    if (declared > ATTACHMENT_MAX_BYTES) return bad('A imagem deve ter até 5 MB.')
     const data = new Uint8Array(await req.arrayBuffer())
-    if (data.byteLength === 0 || data.byteLength > ATTACHMENT_MAX_BYTES) {
-      return bad('A imagem deve ter até 5 MB.')
-    }
+    if (data.byteLength === 0) return bad('Imagem vazia.')
+    if (data.byteLength > ATTACHMENT_MAX_BYTES) return bad('A imagem deve ter até 5 MB.')
     if ((await countAttachments(id)) >= ATTACHMENT_MAX_PER_TICKET) {
       return bad('Limite de 5 imagens por chamado.')
     }

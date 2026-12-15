@@ -52,7 +52,7 @@ export async function getAttachment(
         .all(id, ticketId)
   const row = rows[0] as Record<string, unknown> | undefined
   if (!row) return null
-  return { contentType: String(row.content_type), data: new Uint8Array(row.data as ArrayBuffer) }
+  return { contentType: String(row.content_type), data: new Uint8Array(row.data as Uint8Array) }
 }
 
 export async function listAttachmentMeta(
