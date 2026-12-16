@@ -259,7 +259,7 @@ function EditForm({ page, spaceKey, folderId }: { page: PageData | null; spaceKe
       )}
 
       <div className="flex gap-2 border-t border-stone-200 pt-4">
-        <button type="button" className="rounded bg-stone-900 px-4 py-1 text-sm text-white hover:bg-stone-700 disabled:opacity-50" disabled={busy} onClick={save}>
+        <button type="button" className="rounded bg-accent px-4 py-1 text-sm text-white hover:bg-accent-hover disabled:opacity-50" disabled={busy} onClick={save}>
           Salvar
         </button>
         <button type="button" className={btn} onClick={discard}>

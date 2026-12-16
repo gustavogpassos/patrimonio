@@ -53,6 +53,8 @@ STUB
 cat >"$TMP/docker-ok" <<STUB
 #!/usr/bin/env bash
 printf 'docker %s\n' "\$*" >>"$TMP/calls"
+# A Postgres volume from an earlier install exists only when the test creates \$TMP/leftover.
+if [[ "\$1 \$2" == "volume inspect" && ! -e "$TMP/leftover" ]]; then exit 1; fi
 STUB
 cat >"$B/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -153,6 +155,18 @@ cp "$ROOT/install.sh" "$TMP/new/install.sh"
 PATH="$B:$PATH" INTRANET_TTY=/dev/null bash "$TMP/new/install.sh" >/dev/null 2>&1 || fail "update run exited non-zero"
 grep -q '^update$' "$TMP/calls" || fail "update not run: $(cat "$TMP/calls")"
 grep -qE '^(curl|git clone|setup)' "$TMP/calls" && fail "update run reinstalled: $(cat "$TMP/calls")"
+
+# Install directory deleted, Postgres volume left behind: refuse before setup writes new passwords.
+: >"$TMP/calls"
+touch "$TMP/leftover"
+printf '10.1.2.3\n' >"$TMP/tty"
+if out="$(PATH="$B:$PATH" INTRANET_TTY="$TMP/tty" INTRANET_DIR="$TMP/new3" bash -s <"$ROOT/install.sh" 2>&1)"; then
+  fail "install over a leftover volume must exit non-zero"
+fi
+grep -q 'apagar-dados' <<<"$out" || fail "leftover volume: uninstall hint missing: $out"
+grep -qE '^(setup|docker compose .* up)' "$TMP/calls" && fail "leftover volume: setup or up ran: $(cat "$TMP/calls")"
+[[ ! -e "$TMP/new3/deploy/.env" ]] || fail "leftover volume: .env written"
+rm "$TMP/leftover"
 
 # Without /etc/os-release (or apt), Docker comes from get.docker.com.
 printf '#!/usr/bin/env bash\nexit 1\n' >"$B/docker"

@@ -82,6 +82,8 @@ cat >"$fakebin/docker" <<'FAKE'
 args=("$@")
 joined="${args[*]}"
 if [[ "$joined" == *exec* ]]; then
+  # Like real Compose: exec fails until postgres was started.
+  [[ -f "$(dirname "$0")/pg-up" ]] || { echo 'service "postgres" is not running' >&2; exit 1; }
   if [[ "$joined" == *-tAc* ]]; then
     echo "$joined" | grep -o 'SELECT 1.*\|CREATE DATABASE [a-z]* OWNER [a-z]*' >>"$FAKE_LOG"
     [[ "$joined" == *pg_roles* && -n "${FAKE_ROLE_EXISTS:-}" ]] && echo 1
@@ -101,6 +103,7 @@ if [[ "$joined" == *exec* ]]; then
   exit 1
 fi
 if [[ "$joined" == *up* ]] && [[ "$joined" == *-d* ]]; then
+  [[ "${args[-1]}" == postgres ]] && touch "$(dirname "$0")/pg-up"
   exit 0
 fi
 if [[ "$joined" == *ps* ]]; then

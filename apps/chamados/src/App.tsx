@@ -15,7 +15,8 @@ import { sectorLabel } from '@/lib/sectors'
 import { whatsappPhone } from '@/lib/whatsapp'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { BrowserRouter, NavLink, Outlet, Route, Routes } from 'react-router-dom'
+import { PathIcon, Shell } from '@/shell/Shell'
+import { BrowserRouter, Outlet, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 const STATE_LABELS: Record<TicketState, string> = {
   aberto: 'Aberto',
@@ -56,10 +57,10 @@ const PRIORITY_BADGE: Record<TicketPriority, string> = {
 }
 
 const controlClass =
-  'mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15'
+  'mt-1.5 h-9 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/15'
 
 const textAreaClass =
-  'mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15'
+  'mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/15'
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—'
@@ -136,7 +137,7 @@ function FinishedSwitch({
         aria-checked={checked}
         aria-describedby="already-finished-hint"
         onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 motion-reduce:transition-none ${checked ? 'bg-emerald-600' : 'bg-zinc-300'}`}
+        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 motion-reduce:transition-none ${checked ? 'bg-emerald-600' : 'bg-zinc-300'}`}
       >
         <span
           className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform motion-reduce:transition-none ${checked ? 'translate-x-5' : ''}`}
@@ -384,7 +385,7 @@ function TicketDetail({
               type="button"
               onClick={() => void sendComment()}
               disabled={pending !== null || comment.trim() === ''}
-              className="inline-flex h-9 items-center rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+              className="inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               Comentar
             </button>
@@ -396,7 +397,7 @@ function TicketDetail({
 }
 
 const toolbarClass =
-  'h-9 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15'
+  'h-9 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/15'
 
 function localDay(iso: string): string {
   const date = new Date(iso)
@@ -720,7 +721,7 @@ function CreateDialog({
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex h-9 items-center rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+              className="inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               {submitting
                 ? 'Salvando…'
@@ -747,6 +748,14 @@ function ChamadosPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+
+  // The sidebar's "Novo chamado" (or Alt+N) arrives as ?novo=1.
+  useEffect(() => {
+    if (params.get('novo') !== '1') return
+    setCreating(true)
+    setParams({}, { replace: true })
+  }, [params, setParams])
 
   const refresh = useCallback(async () => {
     const data = await api.listTickets()
@@ -808,7 +817,7 @@ function ChamadosPage() {
   const selected = filtered.find((ticket) => ticket.id === selectedId) ?? null
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+    <div className="mx-auto max-w-6xl">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">Chamados</h1>
@@ -824,7 +833,7 @@ function ChamadosPage() {
           <button
             type="button"
             onClick={() => setCreating(true)}
-            className="inline-flex h-9 items-center rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800"
+            className="inline-flex h-9 items-center rounded-lg bg-accent px-3 text-sm font-medium text-white hover:bg-accent-hover"
           >
             Criar chamado
           </button>
@@ -999,7 +1008,7 @@ function ChamadosPage() {
           }}
         />
       ) : null}
-    </main>
+    </div>
   )
 }
 
@@ -1009,49 +1018,57 @@ declare module 'react' {
     interface IntrinsicElements {
       'intranet-barra': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement>, HTMLElement> & {
         app: string
+        menu?: boolean
       }
     }
   }
 }
 
-function navClass({ isActive }: { isActive: boolean }): string {
-  return `rounded-lg px-3 py-2 text-sm font-medium ${
-    isActive ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'
-  }`
-}
-
 function AppShell() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const [canAttend, setCanAttend] = useState(false)
   useEffect(() => {
     api.listTickets().then((d) => setCanAttend(d.canAttend), () => {})
   }, [])
   return (
-    <div>
-      <intranet-barra app="chamados" />
-      <div className="md:grid md:grid-cols-[13.5rem_1fr]">
-      <aside className="border-b border-zinc-200 bg-white md:border-r md:border-b-0">
-        <div className="flex flex-wrap items-center gap-3 px-4 py-4 md:block">
-          <p className="text-sm font-semibold tracking-tight text-zinc-950">Chamados</p>
-          <nav className="flex gap-1 md:mt-4 md:flex-col">
-            <NavLink to="/" end className={navClass}>
-              Chamados
-            </NavLink>
-            <NavLink to="/setores" className={navClass}>
-              Setores
-            </NavLink>
-            {canAttend ? (
-              <NavLink to="/whatsapp" className={navClass}>
-                WhatsApp
-              </NavLink>
-            ) : null}
-          </nav>
-        </div>
-      </aside>
-      <div>
-        <Outlet />
-      </div>
-      </div>
-    </div>
+    <Shell
+      app="chamados"
+      name="Chamados"
+      primary={{ label: 'Novo chamado', href: `${BASE_PATH}/?novo=1`, go: () => navigate('/?novo=1'), shortcut: 'n' }}
+      items={[
+        {
+          label: 'Chamados',
+          href: `${BASE_PATH}/`,
+          go: () => navigate('/'),
+          icon: <PathIcon d="M2 3h12v8H7l-3 3v-3H2z" />,
+          active: pathname === '/',
+          shortcut: 'c',
+        },
+        {
+          label: 'Setores',
+          href: `${BASE_PATH}/setores`,
+          go: () => navigate('/setores'),
+          icon: <PathIcon d="M2 4h4l1 1.5h7V13H2z" />,
+          active: pathname === '/setores',
+          shortcut: 's',
+        },
+        ...(canAttend
+          ? [
+              {
+                label: 'WhatsApp',
+                href: `${BASE_PATH}/whatsapp`,
+                go: () => navigate('/whatsapp'),
+                icon: <PathIcon d="M5 1.5h6v13H5zM7 12.5h2" />,
+                active: pathname === '/whatsapp',
+                shortcut: 'w',
+              },
+            ]
+          : []),
+      ]}
+    >
+      <Outlet />
+    </Shell>
   )
 }
 

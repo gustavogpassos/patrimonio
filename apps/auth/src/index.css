@@ -1,1 +1,8 @@
 @import 'tailwindcss';
+
+@theme {
+  --color-accent: #8a1214;
+  --color-accent-hover: #6e0e10;
+  --color-tint: #f7e6e7;
+  --color-brand: #8a1214;
+}

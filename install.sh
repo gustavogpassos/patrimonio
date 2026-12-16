@@ -149,6 +149,12 @@ if [[ -f "$dir/deploy/.env" ]]; then
   exec bash "$dir/deploy/update.sh"
 fi
 
+# A volume left by a deleted install keeps that install's passwords (init.sh only runs on an
+# empty volume), so the new .env could not log in to any database.
+if docker volume inspect intranet_pgdata >/dev/null 2>&1; then
+  die "existe o banco de uma instalação anterior (volume intranet_pgdata), sem o deploy/.env com as senhas dele. Recoloque esse .env em $dir/deploy/ ou apague os dados antigos: curl -fsSL https://raw.githubusercontent.com/gustavogpassos/patrimonio/main/deploy/uninstall.sh | sudo bash -s -- --apagar-dados"
+fi
+
 log "Configurando a intranet em $dir"
 open_tty
 bash "$dir/deploy/setup.sh" <&3

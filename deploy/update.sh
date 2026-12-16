@@ -30,8 +30,11 @@ add_secret EVOLUTION_API_KEY 32
 add_secret WHATSAPP_WEBHOOK_TOKEN 32
 add_secret WHATSAPP_INTERNAL_TOKEN 32
 
+# Postgres may be down (reboot, or an install that stopped after writing .env);
+# start it before dumping. Creates the databases on a fresh volume.
+"${COMPOSE[@]}" up -d --wait --wait-timeout 120 postgres
+
 # init.sh only runs on a fresh volume, so create the new databases here.
-"${COMPOSE[@]}" up -d --wait postgres
 psql_q() {
   "${COMPOSE[@]}" exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -tAc "$1"
 }
