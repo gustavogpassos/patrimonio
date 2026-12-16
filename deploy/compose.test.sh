@@ -287,6 +287,8 @@ if grep -q 'latest' <<<"${evolution_block}"; then
   exit 1
 fi
 grep -q 'DATABASE_SAVE_DATA_NEW_MESSAGE: "true"' <<<"${evolution_block}" || { echo "FAIL: evolution does not save new messages"; exit 1; }
+grep -q 'DATABASE_SAVE_DATA_INSTANCE: "true"' <<<"${evolution_block}" || { echo "FAIL: evolution does not persist instances in the database"; exit 1; }
+grep -q 'target: /evolution/instances' <<<"${evolution_block}" || { echo "FAIL: evolution has no volume on /evolution/instances"; exit 1; }
 [[ "$(service_networks "${evolution_block}")" == "whatsapp " ]] || { echo "FAIL: evolution must be only on network whatsapp"; exit 1; }
 
 whatsapp_block="$(service_block whatsapp)"

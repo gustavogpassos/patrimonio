@@ -167,8 +167,11 @@ services:
       DATABASE_PROVIDER: postgresql
       DATABASE_CONNECTION_URI: postgres://evolution:${EVOLUTION_DB_PASSWORD}@postgres:5432/evolution
       DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_DATA_INSTANCE: "true"
       CACHE_REDIS_ENABLED: "false"
       CACHE_LOCAL_ENABLED: "true"
+    volumes:
+      - evolution_instances:/evolution/instances
     networks:
       - whatsapp
     depends_on:
@@ -217,3 +220,4 @@ networks:
 
 volumes:
   pgdata:
+  evolution_instances:

@@ -83,6 +83,8 @@ args=("$@")
 joined="${args[*]}"
 if [[ "$joined" == *exec* ]]; then
   if [[ "$joined" == *-tAc* ]]; then
+    echo "$joined" | grep -o 'SELECT 1.*\|CREATE DATABASE [a-z]* OWNER [a-z]*' >>"$FAKE_LOG"
+    [[ "$joined" == *pg_roles* && -n "${FAKE_ROLE_EXISTS:-}" ]] && echo 1
     exit 0
   fi
   if [[ "$joined" == *psql* ]]; then
@@ -132,7 +134,7 @@ for v in EVOLUTION_DB_PASSWORD WHATSAPP_DB_PASSWORD EVOLUTION_API_KEY WHATSAPP_W
   [[ -n "$(grep "^${v}=" "$tmpdir_b/deploy/.env" | cut -d= -f2-)" ]] || { echo "update: ${v} empty" >&2; exit 1; }
 done
 for db in evolution whatsapp; do
-  grep -q "CREATE DATABASE ${db} OWNER ${db};" "$FAKE_LOG" || { echo "update: ${db} database not created" >&2; exit 1; }
+  grep -q "CREATE DATABASE ${db} OWNER ${db}" "$FAKE_LOG" || { echo "update: ${db} database not created" >&2; exit 1; }
   [[ -f "$(find "$tmpdir_b/deploy/backups" -name "${db}-*.sql" | head -n1)" ]] || { echo "update: no ${db} dump" >&2; exit 1; }
 done
 
@@ -147,6 +149,17 @@ while IFS= read -r f; do
   fi
 done < <(find "$tmpdir_b/deploy/backups" -maxdepth 1 -type f -name 'auth-*.sql')
 [[ $found_dump -eq 1 ]] || { echo "update: no dump auth line" >&2; exit 1; }
+
+# Role exists but database is missing (half-finished earlier run): only the database is created.
+: >"$FAKE_LOG"
+FAKE_ROLE_EXISTS=1 INTRANET_SKIP_PULL=1 PATH="$fakebin:$PATH" bash "$tmpdir_b/deploy/update.sh" >/dev/null 2>&1 || true
+for db in evolution whatsapp; do
+  grep -q "CREATE DATABASE ${db} OWNER ${db}" "$FAKE_LOG" || { echo "update: ${db} database not created when role exists" >&2; exit 1; }
+done
+if grep -q 'CREATE USER' "$FAKE_LOG"; then
+  echo "update: CREATE USER ran although the role exists" >&2
+  exit 1
+fi
 
 rm -rf "$fakebin"
 

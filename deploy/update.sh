@@ -32,14 +32,19 @@ add_secret WHATSAPP_INTERNAL_TOKEN 32
 
 # init.sh only runs on a fresh volume, so create the new databases here.
 "${COMPOSE[@]}" up -d --wait postgres
+psql_q() {
+  "${COMPOSE[@]}" exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -tAc "$1"
+}
 for db in evolution whatsapp; do
-  exists="$("${COMPOSE[@]}" exec -T postgres psql -U postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '${db}'")"
-  if [[ -z "$exists" ]]; then
-    pw="$(grep "^${db^^}_DB_PASSWORD=" "$ENV_FILE" | cut -d= -f2-)"
+  pw="$(grep "^${db^^}_DB_PASSWORD=" "$ENV_FILE" | cut -d= -f2-)"
+  # Role and database are checked separately so a half-finished run heals.
+  if [[ -z "$(psql_q "SELECT 1 FROM pg_roles WHERE rolname = '${db}'")" ]]; then
     "${COMPOSE[@]}" exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -v "pw=${pw}" <<EOSQL
 CREATE USER ${db} WITH PASSWORD :'pw';
-CREATE DATABASE ${db} OWNER ${db};
 EOSQL
+  fi
+  if [[ -z "$(psql_q "SELECT 1 FROM pg_database WHERE datname = '${db}'")" ]]; then
+    psql_q "CREATE DATABASE ${db} OWNER ${db}" >/dev/null
   fi
 done
 
