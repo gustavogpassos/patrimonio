@@ -10,7 +10,9 @@ import {
   type TicketState,
 } from '@/lib/api'
 import { parseBRLToCents, todayLocal } from '@/lib/maintenance-fields'
+import { WhatsappPage } from '@/WhatsappPage'
 import { sectorLabel } from '@/lib/sectors'
+import { whatsappPhone } from '@/lib/whatsapp'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { PathIcon, Shell } from '@/shell/Shell'
@@ -111,6 +113,12 @@ function Field({
   )
 }
 
+function authorLabel(ticket: { author: string; authorName: string | null }): string {
+  const name = ticket.authorName ?? ticket.author
+  const phone = whatsappPhone(ticket.author)
+  return phone ? `${name} · ${phone}` : name
+}
+
 function FinishedSwitch({
   checked,
   onChange,
@@ -164,6 +172,7 @@ function TicketDetail({
 }) {
   const [assignee, setAssignee] = useState(ticket.assignee ?? '')
   const [comment, setComment] = useState('')
+  const [sendToAuthor, setSendToAuthor] = useState(false)
   const [pending, setPending] = useState<'assignee' | 'comment' | 'state' | null>(null)
 
   async function defineAssignee() {
@@ -182,8 +191,9 @@ function TicketDetail({
   async function sendComment() {
     setPending('comment')
     try {
-      await api.addComment(ticket.id, comment)
+      await api.addComment(ticket.id, comment, sendToAuthor)
       setComment('')
+      setSendToAuthor(false)
       await onChanged()
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Erro ao comentar.')
@@ -230,7 +240,7 @@ function TicketDetail({
         </div>
         <div>
           <dt className="text-zinc-500">Autor</dt>
-          <dd className="mt-0.5 text-zinc-900">{ticket.authorName ?? ticket.author}</dd>
+          <dd className="mt-0.5 text-zinc-900">{authorLabel(ticket)}</dd>
         </div>
         <div>
           <dt className="text-zinc-500">Aberto em</dt>
@@ -314,6 +324,24 @@ function TicketDetail({
         </label>
       ) : null}
 
+      {ticket.attachments.length > 0 ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {ticket.attachments.map((att, i) => {
+            const href = `${BASE_PATH}/api/tickets/${ticket.id}/anexos/${att.id}`
+            return (
+              <a key={att.id} href={href} target="_blank" rel="noreferrer">
+                <img
+                  src={href}
+                  alt={att.filename ?? `Foto ${i + 1}`}
+                  loading="lazy"
+                  className="max-h-24 rounded-lg border border-zinc-200"
+                />
+              </a>
+            )
+          })}
+        </div>
+      ) : null}
+
       <div className="mt-5">
         <h4 className="text-sm font-medium text-zinc-900">Comentários</h4>
         {ticket.comments.length === 0 ? (
@@ -324,6 +352,7 @@ function TicketDetail({
               <li key={item.id}>
                 <p className="text-sm text-zinc-500">
                   {item.authorName ?? item.author} · {formatWhen(item.created_at)}
+                  {item.visibleToAuthor ? ' · enviado pelo WhatsApp' : ''}
                 </p>
                 <p className="mt-0.5 text-sm leading-6 text-zinc-900 whitespace-pre-wrap">
                   {item.body}
@@ -341,6 +370,16 @@ function TicketDetail({
             placeholder="Escreva um comentário"
             className={textAreaClass}
           />
+          {whatsappPhone(ticket.author) ? (
+            <label className="flex items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                checked={sendToAuthor}
+                onChange={(e) => setSendToAuthor(e.target.checked)}
+              />
+              Enviar para quem abriu (WhatsApp)
+            </label>
+          ) : null}
           <div>
             <button
               type="button"
@@ -765,7 +804,7 @@ function ChamadosPage() {
       `ch-${ticket.id}`,
       ticket.title,
       ticket.description,
-      ticket.authorName ?? ticket.author,
+      authorLabel(ticket),
       ticket.assignee ?? '',
       ticket.asset_tag ?? '',
       ticket.problem ?? '',
@@ -929,7 +968,7 @@ function ChamadosPage() {
                       {priorityLabel(ticket.priority)}
                     </Badge>
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{ticket.authorName ?? ticket.author}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{authorLabel(ticket)}</td>
                   <td className="px-3 py-2 whitespace-nowrap text-zinc-600">
                     {formatWhen(ticket.created_at)}
                   </td>
@@ -988,6 +1027,10 @@ declare module 'react' {
 function AppShell() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const [canAttend, setCanAttend] = useState(false)
+  useEffect(() => {
+    api.listTickets().then((d) => setCanAttend(d.canAttend), () => {})
+  }, [])
   return (
     <Shell
       app="chamados"
@@ -1010,6 +1053,18 @@ function AppShell() {
           active: pathname === '/setores',
           shortcut: 's',
         },
+        ...(canAttend
+          ? [
+              {
+                label: 'WhatsApp',
+                href: `${BASE_PATH}/whatsapp`,
+                go: () => navigate('/whatsapp'),
+                icon: <PathIcon d="M5 1.5h6v13H5zM7 12.5h2" />,
+                active: pathname === '/whatsapp',
+                shortcut: 'w',
+              },
+            ]
+          : []),
       ]}
     >
       <Outlet />
@@ -1024,6 +1079,7 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route index element={<ChamadosPage />} />
           <Route path="setores" element={<SetoresPage />} />
+          <Route path="whatsapp" element={<WhatsappPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

@@ -21,6 +21,7 @@ const MAINTENANCE_COLUMNS: { name: string; type: string }[] = [
   { name: 'sector', type: 'TEXT' },
   { name: 'sector_id', type: 'INTEGER' },
   { name: 'author_name', type: 'TEXT' },
+  { name: 'state_changed_at', type: 'TEXT' },
 ]
 
 function ensureColumns(connection: Database, table: string, columns: { name: string; type: string }[]) {
@@ -39,7 +40,10 @@ function configure(connection: Database) {
   connection.exec('PRAGMA journal_mode = WAL')
   connection.exec(SQLITE_SCHEMA)
   ensureColumns(connection, 'tickets', MAINTENANCE_COLUMNS)
-  ensureColumns(connection, 'comments', [{ name: 'author_name', type: 'TEXT' }])
+  ensureColumns(connection, 'comments', [
+  { name: 'author_name', type: 'TEXT' },
+  { name: 'visible_to_author', type: 'INTEGER NOT NULL DEFAULT 0' },
+])
 }
 
 export function openDatabase(path = dbPath): Database {
