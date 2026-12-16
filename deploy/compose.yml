@@ -11,6 +11,8 @@ services:
       WIKI_DB_PASSWORD: ${WIKI_DB_PASSWORD}
       PATRIMONIO_DB_PASSWORD: ${PATRIMONIO_DB_PASSWORD}
       CHAMADOS_DB_PASSWORD: ${CHAMADOS_DB_PASSWORD}
+      EVOLUTION_DB_PASSWORD: ${EVOLUTION_DB_PASSWORD}
+      WHATSAPP_DB_PASSWORD: ${WHATSAPP_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
@@ -21,6 +23,7 @@ services:
       retries: 5
     networks:
       - intranet
+      - whatsapp
 
   nginx:
     image: nginx:1.28
@@ -153,8 +156,64 @@ services:
       retries: 12
       start_period: 30s
 
+  # Evolution API (WhatsApp gateway). Isolated on the whatsapp network: it
+  # reaches only postgres and the whatsapp manager, never the other apps.
+  evolution:
+    image: evoapicloud/evolution-api:v2.3.8
+    environment:
+      SERVER_URL: http://evolution:8080
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY}
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgres://evolution:${EVOLUTION_DB_PASSWORD}@postgres:5432/evolution
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+    networks:
+      - whatsapp
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  whatsapp:
+    build:
+      context: ../apps/whatsapp
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://whatsapp:${WHATSAPP_DB_PASSWORD}@postgres:5432/whatsapp
+      EVOLUTION_URL: http://evolution:8080
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}
+      EVOLUTION_INSTANCE: intranet
+      CHAMADOS_URL: http://chamados:8788
+      WHATSAPP_WEBHOOK_TOKEN: ${WHATSAPP_WEBHOOK_TOKEN}
+      WHATSAPP_INTERNAL_TOKEN: ${WHATSAPP_INTERNAL_TOKEN}
+      PORT: "8791"
+    networks:
+      - intranet
+      - whatsapp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      chamados:
+        condition: service_healthy
+      evolution:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "const r = await fetch('http://127.0.0.1:8791/whatsapp/api/health'); if (!r.ok) process.exit(1)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
 networks:
   intranet:
+  whatsapp:
 
 volumes:
   pgdata:

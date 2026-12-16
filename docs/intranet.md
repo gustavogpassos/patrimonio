@@ -20,6 +20,7 @@ install.sh                      instala e atualiza a intranet; trava o update da
 apps/patrimonio/                sistema de patrimônio (Bun, React, prefixo /patrimonio)
 apps/chamados/                  sistema de chamados (Bun, React, prefixo /chamados)
 apps/wiki/                      wiki (Bun, React, prefixo /wiki)
+apps/whatsapp/                  gerenciador do atendimento por WhatsApp (Bun, prefixo /whatsapp, sem frontend)
 deploy/compose.yml              Compose da intranet
 deploy/nginx/intranet.conf
 deploy/setup.sh
@@ -132,6 +133,18 @@ Lista e quadro. Cada chamado tem título, descrição, estado (`aberto`, `em_and
 
 Fora desta entrega: e-mail, cliente externo, SLA e base de conhecimento. A base de conhecimento é a wiki.
 
+## WhatsApp
+
+Canal de atendimento por WhatsApp: quem manda mensagem para o número da instituição abre chamado ou fala com uma pessoa. Dois containers novos: `evolution` (Evolution API v2, imagem oficial com tag fixa, database `evolution`) e `whatsapp` (`apps/whatsapp`, porta 8791, database `whatsapp`). Nenhum tem porta no host nem location no nginx. O Evolution fica só na rede `whatsapp` e não alcança auth, patrimônio, wiki nem chamados; `whatsapp` e `postgres` ficam nas duas redes.
+
+Desenhos: `docs/superpowers/specs/2026-12-15-whatsapp-atendimento-design.md` (Evolution e gerenciador) e `docs/superpowers/specs/2026-12-15-chamados-api-whatsapp-design.md` (API interna do chamados).
+
+Conectar o número: abra `/chamados/whatsapp`, leia o QR code no WhatsApp do celular em Aparelhos conectados. A mesma tela mostra o estado e desconecta o número.
+
+Encerrar uma conversa com pessoa: o atendente manda, do número conectado, uma mensagem que começa com `Atendimento encerrado`. A partir daí o bot volta a responder.
+
+Segredos novos no `deploy/.env`: `EVOLUTION_DB_PASSWORD`, `WHATSAPP_DB_PASSWORD`, `EVOLUTION_API_KEY`, `WHATSAPP_WEBHOOK_TOKEN` e `WHATSAPP_INTERNAL_TOKEN`. O `setup.sh` gera, e o `update.sh` acrescenta os que faltarem e cria os databases `evolution` e `whatsapp` quando não existem.
+
 ## Operação
 
 Um Docker Compose na máquina da intranet. Imagens com tag fixa no repositório, nunca `latest`.
@@ -153,9 +166,9 @@ CREATE USER auth WITH PASSWORD '<AUTH_DB_PASSWORD>';
 CREATE DATABASE auth OWNER auth;
 ```
 
-`deploy/update.sh` faz `git pull` na raiz, `pg_dump` de cada database (ficam as cinco cópias mais recentes em `deploy/backups/`), reconstrói as imagens, sobe de novo e aplica as migrações pendentes. O `.env` e o volume do Postgres permanecem. Se a migração falha, o script para e indica o dump. Não restaura sozinho.
+`deploy/update.sh` faz `git pull` na raiz, `pg_dump` de cada database, incluindo `evolution` e `whatsapp` (ficam as cinco cópias mais recentes em `deploy/backups/`), reconstrói as imagens, sobe de novo e aplica as migrações pendentes. O `.env` e o volume do Postgres permanecem. Se a migração falha, o script para e indica o dump. Não restaura sozinho.
 
-Ordem de subida: Postgres, auth, patrimônio, wiki e chamados, nginx. Cada serviço tem healthcheck na rota `/api/health` do seu prefixo.
+Ordem de subida: Postgres, auth, patrimônio, wiki e chamados, evolution, whatsapp, nginx. Cada serviço tem healthcheck na rota `/api/health` do seu prefixo.
 
 Quando o repositório for renomeado, atualizar `REPO_URL` e a URL do `docs/intranet.md` no `install.sh` da raiz, e a URL do `curl` acima.
 

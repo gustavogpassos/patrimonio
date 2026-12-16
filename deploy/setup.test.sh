@@ -36,6 +36,9 @@ session_secret="$(grep '^SESSION_SECRET=' "$tmpdir_a/deploy/.env" | cut -d= -f2-
 [[ -n "$session_secret" ]] || { echo "setup: SESSION_SECRET empty" >&2; exit 1; }
 auth_db_pw="$(grep '^AUTH_DB_PASSWORD=' "$tmpdir_a/deploy/.env" | cut -d= -f2-)"
 [[ -n "$auth_db_pw" ]] || { echo "setup: AUTH_DB_PASSWORD empty" >&2; exit 1; }
+for v in EVOLUTION_DB_PASSWORD WHATSAPP_DB_PASSWORD EVOLUTION_API_KEY WHATSAPP_WEBHOOK_TOKEN WHATSAPP_INTERNAL_TOKEN; do
+  [[ -n "$(grep "^${v}=" "$tmpdir_a/deploy/.env" | cut -d= -f2-)" ]] || { echo "setup: ${v} empty or missing" >&2; exit 1; }
+done
 if grep -qE 'AUTHENTIK|OIDC' "$tmpdir_a/deploy/.env"; then
   echo "setup: .env still has AUTHENTIK/OIDC keys" >&2
   exit 1
@@ -65,7 +68,7 @@ printf 'services: {}\n' >"$tmpdir_b/deploy/compose.yml"
 umask 077
 printf 'INTRANET_IP=10.0.0.8\nPOSTGRES_PASSWORD=test\n' >"$tmpdir_b/deploy/.env"
 chmod 600 "$tmpdir_b/deploy/.env"
-env_checksum="$(cksum "$tmpdir_b/deploy/.env" | awk '{print $1 " " $2}')"
+env_before="$(cat "$tmpdir_b/deploy/.env")"
 
 for n in 1 2 3 4 5 6; do
   f="$tmpdir_b/deploy/backups/auth-2000010100000${n}.sql"
@@ -79,6 +82,13 @@ cat >"$fakebin/docker" <<'FAKE'
 args=("$@")
 joined="${args[*]}"
 if [[ "$joined" == *exec* ]]; then
+  if [[ "$joined" == *-tAc* ]]; then
+    exit 0
+  fi
+  if [[ "$joined" == *psql* ]]; then
+    cat >>"$FAKE_LOG"
+    exit 0
+  fi
   for a in "${args[@]}"; do
     if [[ "$a" == --dbname=* ]]; then
       echo "dump ${a#--dbname=}"
@@ -100,6 +110,7 @@ exit 1
 FAKE
 chmod +x "$fakebin/docker"
 
+export FAKE_LOG="$tmpdir_b/psql.log"
 combined="$(
   INTRANET_SKIP_PULL=1 PATH="$fakebin:$PATH" bash "$tmpdir_b/deploy/update.sh" 2>&1
 )" || upd_status=$?
@@ -111,11 +122,19 @@ grep -q 'deploy/backups/' <<<"$combined" || {
   exit 1
 }
 
-new_checksum="$(cksum "$tmpdir_b/deploy/.env" | awk '{print $1 " " $2}')"
-[[ "$new_checksum" == "$env_checksum" ]] || {
-  echo "update: .env checksum changed" >&2
+# Old lines kept byte for byte, the 5 new variables appended with values.
+head -n "$(wc -l <<<"$env_before")" "$tmpdir_b/deploy/.env" | cmp -s - <(printf '%s\n' "$env_before") || {
+  echo "update: existing .env lines changed" >&2
   exit 1
 }
+for v in EVOLUTION_DB_PASSWORD WHATSAPP_DB_PASSWORD EVOLUTION_API_KEY WHATSAPP_WEBHOOK_TOKEN WHATSAPP_INTERNAL_TOKEN; do
+  [[ "$(grep -c "^${v}=" "$tmpdir_b/deploy/.env")" -eq 1 ]] || { echo "update: ${v} not appended exactly once" >&2; exit 1; }
+  [[ -n "$(grep "^${v}=" "$tmpdir_b/deploy/.env" | cut -d= -f2-)" ]] || { echo "update: ${v} empty" >&2; exit 1; }
+done
+for db in evolution whatsapp; do
+  grep -q "CREATE DATABASE ${db} OWNER ${db};" "$FAKE_LOG" || { echo "update: ${db} database not created" >&2; exit 1; }
+  [[ -f "$(find "$tmpdir_b/deploy/backups" -name "${db}-*.sql" | head -n1)" ]] || { echo "update: no ${db} dump" >&2; exit 1; }
+done
 
 count="$(find "$tmpdir_b/deploy/backups" -maxdepth 1 -type f -name 'auth-*.sql' | wc -l)"
 [[ "$count" -eq 5 ]] || { echo "update: expected 5 auth backups, got $count" >&2; exit 1; }

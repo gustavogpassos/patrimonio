@@ -16,15 +16,42 @@ if [[ "${INTRANET_SKIP_PULL:-}" != 1 ]]; then
   git -C "$ROOT" pull --ff-only
 fi
 
+# Secrets added after the first release: append the missing ones (same
+# generators as setup.sh), keeping every existing line untouched.
+# New vars are not in a pre-WhatsApp .env, so add them before compose reads it.
+add_secret() {
+  grep -q "^$1=" "$ENV_FILE" && return 0
+  [[ -z "$(tail -c1 "$ENV_FILE")" ]] || printf '\n' >>"$ENV_FILE"
+  printf '%s=%s\n' "$1" "$(openssl rand -hex "$2" | tr -d '\n')" >>"$ENV_FILE"
+}
+add_secret EVOLUTION_DB_PASSWORD 24
+add_secret WHATSAPP_DB_PASSWORD 24
+add_secret EVOLUTION_API_KEY 32
+add_secret WHATSAPP_WEBHOOK_TOKEN 32
+add_secret WHATSAPP_INTERNAL_TOKEN 32
+
+# init.sh only runs on a fresh volume, so create the new databases here.
+"${COMPOSE[@]}" up -d --wait postgres
+for db in evolution whatsapp; do
+  exists="$("${COMPOSE[@]}" exec -T postgres psql -U postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = '${db}'")"
+  if [[ -z "$exists" ]]; then
+    pw="$(grep "^${db^^}_DB_PASSWORD=" "$ENV_FILE" | cut -d= -f2-)"
+    "${COMPOSE[@]}" exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -v "pw=${pw}" <<EOSQL
+CREATE USER ${db} WITH PASSWORD :'pw';
+CREATE DATABASE ${db} OWNER ${db};
+EOSQL
+  fi
+done
+
 mkdir -p "$DEPLOY/backups"
 stamp="$(date +%Y%m%d%H%M%S)"
-for db in auth wiki patrimonio chamados; do
+for db in auth wiki patrimonio chamados evolution whatsapp; do
   "${COMPOSE[@]}" exec -T postgres pg_dump -U postgres --dbname="$db" \
     >"$DEPLOY/backups/${db}-${stamp}.sql"
 done
 
 shopt -s nullglob
-for db in auth wiki patrimonio chamados; do
+for db in auth wiki patrimonio chamados evolution whatsapp; do
   mapfile -t old < <(find "$DEPLOY/backups" -maxdepth 1 -type f -name "${db}-*.sql" -printf '%T@ %p\n' | sort -nr | tail -n +6 | cut -d' ' -f2-)
   if ((${#old[@]})); then
     rm -f "${old[@]}"
