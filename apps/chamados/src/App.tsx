@@ -1021,6 +1021,10 @@ function navClass({ isActive }: { isActive: boolean }): string {
 }
 
 function AppShell() {
+  const [canAttend, setCanAttend] = useState(false)
+  useEffect(() => {
+    api.listTickets().then((d) => setCanAttend(d.canAttend), () => {})
+  }, [])
   return (
     <div>
       <intranet-barra app="chamados" />
@@ -1035,9 +1039,11 @@ function AppShell() {
             <NavLink to="/setores" className={navClass}>
               Setores
             </NavLink>
-            <NavLink to="/whatsapp" className={navClass}>
-              WhatsApp
-            </NavLink>
+            {canAttend ? (
+              <NavLink to="/whatsapp" className={navClass}>
+                WhatsApp
+              </NavLink>
+            ) : null}
           </nav>
         </div>
       </aside>

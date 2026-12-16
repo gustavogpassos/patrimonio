@@ -6,6 +6,7 @@ export const PEDIR_FOTOS = 'Se quiser, envie fotos do problema. Para registrar o
 export const LIMITE_FOTOS = 'Limite de 5 fotos atingido.'
 export const AGUARDE_ATENDENTE = 'Certo, um atendente vai responder por aqui.'
 export const SEM_CHAMADOS = 'Você não tem chamados recentes.'
+export const SEM_SETORES = 'Nenhum setor disponível no momento. Tente mais tarde.'
 export const FALHA_CHAMADOS = 'Não consegui acessar o sistema de chamados agora. Tente novamente mais tarde.'
 
 export const registrado = (id: number) => `Chamado #${id} registrado. A TI vai te avisar por aqui.`

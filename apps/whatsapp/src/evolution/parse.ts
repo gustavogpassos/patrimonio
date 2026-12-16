@@ -19,6 +19,13 @@ type Message = {
   videoMessage?: unknown
   documentMessage?: unknown
   stickerMessage?: unknown
+  reactionMessage?: unknown
+  protocolMessage?: unknown
+  ephemeralMessage?: { message?: Message }
+  viewOnceMessage?: { message?: Message }
+  viewOnceMessageV2?: { message?: Message }
+  viewOnceMessageV2Extension?: { message?: Message }
+  documentWithCaptionMessage?: { message?: Message }
 }
 
 type Data = {
@@ -33,6 +40,20 @@ const WA_SUFFIX = '@s.whatsapp.net'
 function phoneOf(jid: string, alt: string | undefined): string {
   const resolved = jid.endsWith('@lid') ? alt : jid
   return resolved?.endsWith(WA_SUFFIX) ? resolved.split('@')[0].replace(/\D/g, '') : jid
+}
+
+// ephemeral / view-once / document-with-caption messages wrap the real one
+function unwrap(m: Message): Message {
+  for (;;) {
+    const inner =
+      m.ephemeralMessage?.message ??
+      m.viewOnceMessage?.message ??
+      m.viewOnceMessageV2?.message ??
+      m.viewOnceMessageV2Extension?.message ??
+      m.documentWithCaptionMessage?.message
+    if (!inner) return m
+    m = inner
+  }
 }
 
 function kindOf(m: Message): MessageKind {
@@ -50,9 +71,10 @@ export function parseWebhook(body: unknown): InboundEvent | null {
   // Some Evolution versions send the message data at the top level.
   const data: Data = b.data ?? b
   const jid = data.key?.remoteJid
-  if (typeof jid !== 'string' || jid.endsWith('@g.us') || jid === 'status@broadcast') return null
+  if (typeof jid !== 'string' || /@(g\.us|broadcast|newsletter)$/.test(jid)) return null
 
-  const message = data.message ?? {}
+  const message = unwrap(data.message ?? {})
+  if (message.reactionMessage || message.protocolMessage) return null
   const seconds = Number(data.messageTimestamp)
   return {
     phone: phoneOf(jid, data.key?.remoteJidAlt),

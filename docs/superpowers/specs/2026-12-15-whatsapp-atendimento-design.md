@@ -75,7 +75,7 @@ WhatsApp <-> evolution (Evolution API v2, db "evolution", sem Redis)
 
 ### 5.2 Instância, conexão e rotas internas do gerenciador
 
-Uma instância do Evolution, um número. Ao subir, o gerenciador garante que a instância existe (cria se faltar), com o webhook apontado para ele mesmo e os eventos de que precisa (`MESSAGES_UPSERT`, `CONNECTION_UPDATE`, `QRCODE_UPDATED`). A operação é idempotente.
+Uma instância do Evolution, um número. Ao subir, o gerenciador garante que a instância existe (cria se faltar), com o webhook apontado para ele mesmo, assinando só `MESSAGES_UPSERT`. A página de conexão do chamados consulta o estado e o QR por polling em `GET .../interno/conexao`, sem eventos de conexão. A operação é idempotente.
 
 Rotas internas do gerenciador, todas com `Authorization: Bearer <WHATSAPP_INTERNAL_TOKEN>`:
 
@@ -120,9 +120,9 @@ Ignorados por completo: mensagens de grupo, status e chamadas de voz.
 
 Valem para conversas `em_fluxo`:
 
-- **Opção inválida.** Num passo que espera uma opção numerada (menu, setor, escolha de chamado, confirmação das fotos), qualquer resposta que não seja uma opção válida, incluindo foto ou figurinha, recebe `Opção inválida.` A conversa fecha com `opcao_invalida`, uma nova é aberta, e o bot manda o menu em seguida.
+- **Opção inválida.** Num passo que espera uma opção numerada (menu, setor, escolha de chamado, confirmação das fotos), qualquer resposta de texto ou foto que não seja uma opção válida recebe `Opção inválida.` A conversa fecha com `opcao_invalida`, uma nova é aberta, e o bot manda o menu em seguida.
 - **Áudio.** Em qualquer passo, recebe `Não consigo ouvir áudios. Por favor, escreva sua mensagem.` O passo atual se repete e a conversa não fecha.
-- **Vídeo, documento e outros tipos.** Mesma resposta do áudio, com o texto `Só consigo ler texto e fotos.`
+- **Vídeo, documento, figurinha e outros tipos.** Em qualquer passo, mesma resposta do áudio, com o texto `Só consigo ler texto e fotos.`
 
 ### 5.6 Fluxos
 

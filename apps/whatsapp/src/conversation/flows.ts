@@ -79,6 +79,7 @@ export async function stepFlow(data: FlowData, input: FlowInput, deps: FlowDeps)
         const t = input.kind === 'texto' ? input.text?.trim() : null
         if (t === '1') {
           const sectors = await deps.chamados.sectors()
+          if (sectors.length === 0) return { replies: [m.SEM_SETORES], data, close: 'falha' }
           return { replies: [m.sectorsText(sectors)], data: { step: 'setor', sectors } }
         }
         if (t === '2') {
@@ -97,8 +98,9 @@ export async function stepFlow(data: FlowData, input: FlowInput, deps: FlowDeps)
       }
       case 'descricao': {
         const stored = input.kind === 'foto' ? addPhoto(data, input.messageId) : { data, replies: [] }
-        if (!input.text) return { replies: stored.replies, data: stored.data }
-        return { replies: [...stored.replies, m.PEDIR_FOTOS], data: { ...stored.data, step: 'fotos', description: input.text } }
+        const description = input.text?.trim()
+        if (!description) return { replies: stored.replies, data: stored.data }
+        return { replies: [...stored.replies, m.PEDIR_FOTOS], data: { ...stored.data, step: 'fotos', description } }
       }
       case 'fotos': {
         if (input.kind === 'foto') {

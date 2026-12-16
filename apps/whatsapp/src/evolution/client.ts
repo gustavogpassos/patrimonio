@@ -8,7 +8,7 @@ export type Evolution = {
 
 const STATES = { open: 'conectado', connecting: 'conectando' } as const
 
-export function evolutionClient(opts: { url: string; apiKey: string; instance: string }): Evolution {
+export function evolutionClient(opts: { url: string; apiKey: string; instance: string; webhookUrl: string }): Evolution {
   const root = opts.url.replace(/\/$/, '')
   const i = encodeURIComponent(opts.instance)
 
@@ -26,19 +26,25 @@ export function evolutionClient(opts: { url: string; apiKey: string; instance: s
     return (await res.json()) as T
   }
 
+  async function ensureInstance(webhookUrl: string): Promise<void> {
+    const created = await call('POST', '/instance/create', { instanceName: opts.instance, integration: 'WHATSAPP-BAILEYS', qrcode: false })
+    // 403/409: the instance already exists
+    if (!created.ok && created.status !== 403 && created.status !== 409) throw new Error(`evolution ${created.status} create`)
+    await json('POST', `/webhook/set/${i}`, {
+      webhook: { enabled: true, url: webhookUrl, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] },
+    })
+  }
+
   return {
-    async ensureInstance(webhookUrl) {
-      const created = await call('POST', '/instance/create', { instanceName: opts.instance, integration: 'WHATSAPP-BAILEYS', qrcode: false })
-      // 403/409: the instance already exists
-      if (!created.ok && created.status !== 403 && created.status !== 409) throw new Error(`evolution ${created.status} create`)
-      await json('POST', `/webhook/set/${i}`, {
-        webhook: { enabled: true, url: webhookUrl, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] },
-      })
-    },
+    ensureInstance,
 
     async connection() {
       const res = await call('GET', `/instance/connectionState/${i}`)
-      if (res.status === 404) return { state: 'desconectado', qr: null }
+      if (res.status === 404) {
+        // instance missing (e.g. Evolution lost its data): recreate it so the next poll gets a QR
+        await ensureInstance(opts.webhookUrl)
+        return { state: 'desconectado', qr: null }
+      }
       if (!res.ok) throw new Error(`evolution ${res.status} connectionState`)
       const raw = ((await res.json()) as { instance?: { state?: string } }).instance?.state ?? ''
       const state = STATES[raw as keyof typeof STATES] ?? 'desconectado'

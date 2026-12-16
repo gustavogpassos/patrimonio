@@ -88,7 +88,13 @@ describe('internal WhatsApp API', () => {
       description: 'Sem nome',
     })
     expect(res.status).toBe(201)
-    expect(((await res.json()) as { authorName: string }).authorName).toBe('5511999998888')
+    const created = (await res.json()) as { id: number }
+    expect(Object.keys(created)).toEqual(['id'])
+    const { id } = created
+    const { tickets } = (await (await fetch(`${base}/api/tickets`, { headers: attend })).json()) as {
+      tickets: { id: number; authorName: string }[]
+    }
+    expect(tickets.find((t) => t.id === id)!.authorName).toBe('5511999998888')
   })
 
   test('comments are internal by default; visibleToAuthor is opt-in and validated', async () => {

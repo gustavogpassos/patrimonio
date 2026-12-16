@@ -63,13 +63,13 @@ export function WhatsappPage() {
               Desconectar
             </button>
           </div>
-        ) : conn.state === 'conectando' || !conn.qr ? (
-          <p>Conectando…</p>
-        ) : (
+        ) : conn.qr ? (
           <div>
             <p className="font-medium">Escaneie o QR code no WhatsApp do celular</p>
             <img src={conn.qr} alt="QR code do WhatsApp" className="mt-4 size-64" />
           </div>
+        ) : (
+          <p>Conectando…</p>
         )}
       </div>
     </main>

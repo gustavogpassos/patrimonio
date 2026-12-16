@@ -28,10 +28,12 @@ const fakeEvolution: Evolution = {
   downloadMedia: async () => ({ contentType: 'image/jpeg', data: new Uint8Array() }),
 }
 
+const webhookUrl = `http://whatsapp:8791/whatsapp/api/webhook/${env.WHATSAPP_WEBHOOK_TOKEN}`
+
 const store: Store = fakes ? (await import('../test/memory-store')).memoryStore() : await postgresStore(new SQL(env.DATABASE_URL!))
 const evolution = fakes
   ? fakeEvolution
-  : evolutionClient({ url: env.EVOLUTION_URL!, apiKey: env.EVOLUTION_API_KEY!, instance: env.EVOLUTION_INSTANCE ?? 'intranet' })
+  : evolutionClient({ url: env.EVOLUTION_URL!, apiKey: env.EVOLUTION_API_KEY!, instance: env.EVOLUTION_INSTANCE ?? 'intranet', webhookUrl })
 const deps: Deps = {
   store,
   evolution,
@@ -87,7 +89,7 @@ const server = Bun.serve({
       if (!expected || !same(path.slice('/webhook/'.length), expected)) return new Response('Não encontrado.', { status: 404 })
       const body = await req.json().catch(() => null)
       const event = parseWebhook(body)
-      // answer now; Evolution must not wait for the flow
+      // ack now (Evolution must not wait for the flow); handleInbound answers the person itself on failure
       if (event) handleInbound(event, deps).catch((e) => log('handleInbound failed', e))
       return new Response('ok')
     }
@@ -100,7 +102,7 @@ const server = Bun.serve({
 // Evolution may still be starting: keep trying without blocking the server or the healthcheck.
 async function ensureInstance(): Promise<void> {
   try {
-    await evolution.ensureInstance(`http://whatsapp:8791${API}/webhook/${env.WHATSAPP_WEBHOOK_TOKEN}`)
+    await evolution.ensureInstance(webhookUrl)
   } catch (e) {
     log('ensureInstance failed, retrying in 30s', e)
     setTimeout(ensureInstance, 30000)

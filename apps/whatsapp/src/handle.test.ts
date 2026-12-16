@@ -151,29 +151,35 @@ test('opening message belongs to the conversation it opened', async () => {
   expect(store.messages.find((x) => x.messageId === e.messageId)!.conversationId).toBe(1)
 })
 
-test('failed menu send: redelivery is handled, the dead conversation is closed', async () => {
+test('failed menu send: dead conversation is closed with falha', async () => {
   const { deps, store, sent, msg } = setup(1)
-  const e = msg('551', 'oi')
-  await expect(handleInbound(e, deps)).rejects.toThrow('evolution down')
+  await expect(handleInbound(msg('551', 'oi'), deps)).rejects.toThrow('evolution down')
   expect(store.conversations[0]).toMatchObject({ state: 'encerrada', closeReason: 'falha' })
-  await handleInbound(e, deps)
-  expect(sent.map((s) => s.text)).toEqual([m.menuText('Maria')])
-  expect(store.conversations[1]!.state).toBe('em_fluxo')
+  expect(sent.map((s) => s.text)).toEqual([m.FALHA_CHAMADOS])
 })
 
-test('flow failure before persisting: redelivery is handled', async () => {
-  const { deps, sent, msg } = setup()
+test('flow failure before persisting: person gets the failure reply and the conversation ends with falha', async () => {
+  const { deps, store, sent, msg } = setup()
   await handleInbound(msg('551', 'oi'), deps)
-  let fail = true
   deps.chamados.sectors = async () => {
-    if (fail) throw new Error('boom')
-    return sectors
+    throw new Error('boom')
   }
-  const e = msg('551', '1')
-  await expect(handleInbound(e, deps)).rejects.toThrow('boom')
-  fail = false
-  await handleInbound(e, deps)
-  expect(sent.at(-1)!.text).toBe(m.sectorsText(sectors))
+  await expect(handleInbound(msg('551', '1'), deps)).rejects.toThrow('boom')
+  expect(sent.at(-1)!.text).toBe(m.FALHA_CHAMADOS)
+  expect(store.conversations[0]).toMatchObject({ state: 'encerrada', closeReason: 'falha' })
+})
+
+test('failure reply that also fails does not mask the original error', async () => {
+  const { deps, store, msg } = setup()
+  await handleInbound(msg('551', 'oi'), deps)
+  deps.chamados.sectors = async () => {
+    throw new Error('boom')
+  }
+  deps.evolution.sendText = async () => {
+    throw new Error('down')
+  }
+  await expect(handleInbound(msg('551', '1'), deps)).rejects.toThrow('boom')
+  expect(store.conversations[0]).toMatchObject({ state: 'encerrada', closeReason: 'falha' })
 })
 
 test('state is persisted before replies are sent: failed send does not allow a second ticket', async () => {
@@ -188,7 +194,7 @@ test('state is persisted before replies are sent: failed send does not allow a s
   const e = msg('551', '1')
   await expect(handleInbound(e, failing)).rejects.toThrow('down')
   expect(store.conversations[0]).toMatchObject({ state: 'encerrada', closeReason: 'protocolo', ticketId: 1 })
-  await handleInbound(e, deps) // redelivery
+  await handleInbound(e, deps) // same message again: deduped
   expect(created).toBe(1)
 })
 

@@ -130,3 +130,18 @@ test('chamados down closes with failure', async () => {
   const { deps } = setup({ sectors: async () => { throw new ChamadosError('down') } })
   expect(await stepFlow({ step: 'menu' }, txt('1'), deps)).toMatchObject({ replies: [m.FALHA_CHAMADOS], close: 'falha' })
 })
+
+test('no active sectors: clear message and close with falha', async () => {
+  const { deps } = setup({ sectors: async () => [] })
+  expect(await stepFlow({ step: 'menu' }, txt('1'), deps)).toMatchObject({ replies: [m.SEM_SETORES], close: 'falha' })
+})
+
+test('description is trimmed; blank keeps waiting', async () => {
+  const { deps } = setup()
+  const base: FlowData = { step: 'descricao', sectorId: 3 }
+  const ok = await stepFlow(base, txt('  impressora  '), deps)
+  expect(ok.data.description).toBe('impressora')
+  const blank = await stepFlow(base, txt('   '), deps)
+  expect(blank.data.step).toBe('descricao')
+  expect(blank.replies).toEqual([])
+})

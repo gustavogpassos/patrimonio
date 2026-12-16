@@ -77,3 +77,20 @@ test('ignored: group, status broadcast, other events, missing key', () => {
 
 test('missing pushName gives empty contactName', () =>
   expect(parseWebhook(upsert({ remoteJid: JID, message: { conversation: 'oi' } }))?.contactName).toBe(''))
+
+test('wrapped messages are unwrapped', () => {
+  const parse = (message: Data) => parseWebhook(upsert({ remoteJid: JID, message }))
+  for (const w of ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension']) {
+    expect(parse({ [w]: { message: { conversation: 'oi' } } })).toMatchObject({ kind: 'texto', text: 'oi' })
+    expect(parse({ [w]: { message: { imageMessage: { caption: 'tela' } } } })).toMatchObject({ kind: 'foto', text: 'tela' })
+  }
+  expect(parse({ ephemeralMessage: { message: { viewOnceMessage: { message: { conversation: 'x' } } } } })?.text).toBe('x')
+  expect(parse({ documentWithCaptionMessage: { message: { documentMessage: {} } } })?.kind).toBe('outro')
+})
+
+test('ignored: reactions, protocol messages, newsletter and broadcast lists', () => {
+  expect(parseWebhook(upsert({ remoteJid: JID, message: { reactionMessage: { text: 'x' } } }))).toBeNull()
+  expect(parseWebhook(upsert({ remoteJid: JID, message: { protocolMessage: {} } }))).toBeNull()
+  expect(parseWebhook(upsert({ remoteJid: '1203@newsletter', message: { conversation: 'oi' } }))).toBeNull()
+  expect(parseWebhook(upsert({ remoteJid: '1203@broadcast', message: { conversation: 'oi' } }))).toBeNull()
+})

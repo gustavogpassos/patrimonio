@@ -3,7 +3,7 @@ import { isClosingPhrase, decide } from './conversation/rules'
 import { startMenu, stepFlow } from './conversation/flows'
 import type { Evolution } from './evolution/client'
 import type { InboundEvent } from './evolution/parse'
-import { avisoText } from './messages'
+import { avisoText, FALHA_CHAMADOS } from './messages'
 import type { Store } from './store'
 
 export type Deps = { store: Store; evolution: Evolution; chamados: Chamados }
@@ -65,21 +65,18 @@ async function fromContact(event: InboundEvent, deps: Deps): Promise<void> {
   })
   if (!fresh) return
 
-  // Until state is persisted, a failure forgets the message so Evolution's redelivery is handled again.
+  // Evolution never redelivers (the webhook is acked first), so a failure before state is persisted
+  // must tell the person and end the conversation instead of dropping the message silently.
   let persisted = false
+  let current: number | null = decision.action === 'abrir' ? null : latest!.id
   try {
     if (decision.action === 'abrir') {
       if (decision.fechar) await store.close(latest!.id, decision.fechar, at)
       const menu = startMenu(event.contactName)
       const c = await store.open(event.phone, event.contactName, at, menu.data)
+      current = c.id
       await store.link(event.messageId, c.id)
-      try {
-        await say(deps, event.phone, c.id, menu.replies)
-      } catch (e) {
-        // the user never saw the menu: do not leave a conversation waiting for an answer
-        await store.close(c.id, 'falha', at).catch(() => {})
-        throw e
-      }
+      await say(deps, event.phone, c.id, menu.replies)
       return
     }
     if (decision.action === 'silencio') {
@@ -100,7 +97,14 @@ async function fromContact(event: InboundEvent, deps: Deps): Promise<void> {
     await say(deps, event.phone, latest!.id, result.replies)
     if (reopened) await say(deps, event.phone, reopened.id, menu!.replies)
   } catch (e) {
-    if (!persisted) await store.unrecord(event.messageId).catch(() => {})
+    if (!persisted) {
+      try {
+        await say(deps, event.phone, current, [FALHA_CHAMADOS])
+      } catch (sendError) {
+        console.error('[whatsapp] failure reply not sent', sendError)
+      }
+      if (current !== null) await store.close(current, 'falha', at).catch((closeError) => console.error('[whatsapp] close failed', closeError))
+    }
     throw e
   }
 }

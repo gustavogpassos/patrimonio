@@ -66,7 +66,7 @@ export async function handleInterno(req: Request, url: URL): Promise<Response> {
       costCents: null,
       serviceProvider: null,
     })
-    return Response.json(ticket, { status: 201 })
+    return Response.json({ id: ticket.id }, { status: 201 })
   }
 
   const detail = /^\/api\/interno\/whatsapp\/chamados\/(\d+)$/.exec(path)
