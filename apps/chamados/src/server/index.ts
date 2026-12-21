@@ -13,6 +13,7 @@ import {
   saveSector,
   SectorError,
 } from '@/server/db/sectors'
+import { getAttachment } from '@/server/db/attachments'
 import {
   addComment,
   createTicket,
@@ -26,6 +27,9 @@ import {
 } from '@/server/db/tickets'
 import { openPostgres, usesPostgres } from '@/server/db/postgres'
 import { getSqlite } from '@/server/db/sqlite'
+import { handleInterno } from '@/server/interno'
+import { notifyWhatsapp } from '@/server/whatsapp-notify'
+import { whatsappPhone } from '@/lib/whatsapp'
 import { actorFromHeaders, type Actor } from '@/server/actor'
 import { hasGroup } from '@/server/session'
 
@@ -191,6 +195,32 @@ async function handleApi(
     })
   }
 
+  if (path === '/api/whatsapp/conexao' || path === '/api/whatsapp/conexao/desconectar') {
+    const disconnect = path.endsWith('/desconectar')
+    if (method !== (disconnect ? 'POST' : 'GET')) return new Response('Método não permitido.', { status: 405 })
+    if (!hasGroup(actor.groups, 'chamados-atender')) {
+      return new Response('Sem permissão.', { status: 403 })
+    }
+    const unavailable = () => new Response('Gerenciador do WhatsApp indisponível.', { status: 502 })
+    const base = process.env.WHATSAPP_URL
+    const token = process.env.WHATSAPP_INTERNAL_TOKEN
+    if (!base || !token) return unavailable()
+    try {
+      const res = await fetch(`${base}/whatsapp/api/interno/conexao${disconnect ? '/desconectar' : ''}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
+      })
+      if (!res.ok) {
+        console.warn(`whatsapp manager answered ${res.status} for ${path}`)
+        return unavailable()
+      }
+      return disconnect ? new Response(null, { status: 204 }) : json(await res.json())
+    } catch {
+      return unavailable()
+    }
+  }
+
   if (path === '/api/sectors' && method === 'POST') {
     if (!hasGroup(actor.groups, 'chamados-atender')) {
       return new Response('Sem permissão para cadastrar setores.', { status: 403 })
@@ -264,9 +294,14 @@ async function handleApi(
           patch.assignee = body.assignee
         }
       }
+      const before = patch.state ? await getTicketById(id) : null
       const updated = await updateTicket(id, patch)
       if (!updated) {
         return new Response('Chamado não encontrado.', { status: 404 })
+      }
+      const phone = before && patch.state !== before.state ? whatsappPhone(updated.author) : null
+      if (phone) {
+        notifyWhatsapp({ phone, ticketId: id, title: updated.title, state: updated.state, comment: null })
       }
       return json(updated)
     }
@@ -286,16 +321,55 @@ async function handleApi(
       ) {
         return new Response('Chamado não encontrado.', { status: 404 })
       }
-      const body = await parseJson<{ body?: string }>(req)
+      const body = await parseJson<{ body?: string; visibleToAuthor?: unknown }>(req)
       const text = typeof body.body === 'string' ? body.body.trim() : ''
       if (!text) {
         return new Response('Comentário vazio.', { status: 400 })
       }
-      const comment = await addComment(id, actor.id, actor.name, text)
+      if (
+        body.visibleToAuthor !== undefined &&
+        typeof body.visibleToAuthor !== 'boolean'
+      ) {
+        return new Response('visibleToAuthor inválido.', { status: 400 })
+      }
+      const comment = await addComment(
+        id,
+        actor.id,
+        actor.name,
+        text,
+        body.visibleToAuthor === true,
+      )
       if (!comment) {
         return new Response('Chamado não encontrado.', { status: 404 })
       }
+      const phone = body.visibleToAuthor === true ? whatsappPhone(ticket.author) : null
+      if (phone) {
+        notifyWhatsapp({ phone, ticketId: id, title: ticket.title, state: ticket.state, comment: text })
+      }
       return json(comment, 201)
+    }
+  }
+
+  {
+    const match = /^\/api\/tickets\/(\d+)\/anexos\/(\d+)$/.exec(path)
+    if (match && method === 'GET') {
+      const id = Number(match[1])
+      const anexoId = Number(match[2])
+      const ticket =
+        Number.isSafeInteger(id) && Number.isSafeInteger(anexoId)
+          ? await getTicketById(id)
+          : null
+      if (
+        !ticket ||
+        (!hasGroup(actor.groups, 'chamados-atender') && ticket.author !== actor.id)
+      ) {
+        return new Response('Anexo não encontrado.', { status: 404 })
+      }
+      const file = await getAttachment(id, anexoId)
+      if (!file) return new Response('Anexo não encontrado.', { status: 404 })
+      return new Response(file.data, {
+        headers: { 'Content-Type': file.contentType, 'X-Content-Type-Options': 'nosniff' },
+      })
     }
   }
 
@@ -325,6 +399,8 @@ Bun.serve({
 
     if (stripped.startsWith('/api/')) {
       if (stripped === '/api/health' && req.method === 'GET') return json({})
+
+      if (stripped.startsWith('/api/interno/')) return handleInterno(req, url)
 
       const actor = actorFromHeaders(req.headers)
       if (!actor) return new Response('Não autorizado.', { status: 401 })

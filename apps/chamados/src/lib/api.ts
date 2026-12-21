@@ -15,9 +15,17 @@ export type Comment = {
   authorName: string | null
   body: string
   created_at: string
+  visibleToAuthor: boolean
 }
 
 export type MaintenanceType = 'preventive' | 'corrective'
+
+export type AttachmentMeta = {
+  id: number
+  filename: string | null
+  content_type: string
+  size: number
+}
 
 export type Ticket = {
   id: number
@@ -38,6 +46,7 @@ export type Ticket = {
   sector: string | null
   sector_id: number | null
   comments: Comment[]
+  attachments: AttachmentMeta[]
 }
 
 export type Sector = {
@@ -108,6 +117,8 @@ export const api = {
     request<{ ok: boolean }>(`/api/sectors/${id}`, { method: 'DELETE' }),
   searchEquipment: (q: string) =>
     request<{ items: EquipmentHit[] }>(`/api/equipment?q=${encodeURIComponent(q)}`),
+  whatsappConnection: () => request<{ state: string; qr: string | null }>('/api/whatsapp/conexao'),
+  whatsappDisconnect: () => request<void>('/api/whatsapp/conexao/desconectar', { method: 'POST' }),
   listTickets: () => request<TicketsResponse>('/api/tickets'),
   createTicket: (data: {
     title: string
@@ -128,9 +139,9 @@ export const api = {
       method: 'PATCH',
       ...jsonBody(data),
     }),
-  addComment: (id: number, body: string) =>
+  addComment: (id: number, body: string, visibleToAuthor?: boolean) =>
     request<Comment>(`/api/tickets/${id}/comments`, {
       method: 'POST',
-      ...jsonBody({ body }),
+      ...jsonBody({ body, visibleToAuthor }),
     }),
 }

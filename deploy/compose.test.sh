@@ -17,6 +17,11 @@ WIKI_DB_PASSWORD=test
 PATRIMONIO_DB_PASSWORD=test
 CHAMADOS_DB_PASSWORD=test
 SESSION_SECRET=test
+EVOLUTION_DB_PASSWORD=test
+WHATSAPP_DB_PASSWORD=test
+EVOLUTION_API_KEY=test
+WHATSAPP_WEBHOOK_TOKEN=test
+WHATSAPP_INTERNAL_TOKEN=test
 EOF
 
 output="$(docker compose -f "${COMPOSE_FILE}" --env-file "${env_file}" config 2>&1)" || {
@@ -238,7 +243,7 @@ done
 blk="$(location_block '= /_auth')"
 grep -q 'internal;' <<<"${blk}" || { echo "FAIL: /_auth is not internal"; exit 1; }
 
-for loc in '^~ /auth/api/check' '^~ /auth/api/interno/'; do
+for loc in '^~ /auth/api/check' '^~ /auth/api/interno/' '^~ /chamados/api/interno/'; do
   blk="$(location_block "${loc}")"
   grep -q 'return 404;' <<<"${blk}" || { echo "FAIL: ${loc} does not return 404"; exit 1; }
 done
@@ -249,6 +254,56 @@ grep -q 'return 302 /auth/entrar?next=' <<<"${blk}" || { echo "FAIL: @login does
 
 if grep -qi 'authentik' "${CONF}"; then
   echo "FAIL: nginx still references authentik"
+  exit 1
+fi
+
+# Services of the WhatsApp channel. Networks are listed under "networks:" of the block.
+service_block() {
+  echo "${output}" | awk -v hdr="  $1:" '
+    $0 == hdr { found=1; print; next }
+    found && /^  [a-zA-Z0-9_-]+:/ { exit }
+    found { print }
+  '
+}
+
+# Names under the "networks:" key of a service block (4-space-indented list).
+service_networks() {
+  echo "$1" | awk '
+    /^    networks:/ { found=1; next }
+    found && /^      [a-zA-Z0-9_-]+:/ { sub(/:.*/, ""); gsub(/ /, ""); print; next }
+    found && /^    [a-zA-Z0-9_-]+:/ { exit }
+  ' | sort | tr '\n' ' '
+}
+
+evolution_block="$(service_block evolution)"
+[[ -n "${evolution_block}" ]] || { echo "FAIL: missing evolution service"; exit 1; }
+if postgres_publishes_port "${evolution_block}"; then
+  echo "FAIL: evolution service has host port mapping"
+  exit 1
+fi
+grep -qE 'image: evoapicloud/evolution-api:v2\.[0-9]+\.[0-9]+$' <<<"${evolution_block}" || { echo "FAIL: evolution image is not pinned to a v2 tag"; exit 1; }
+if grep -q 'latest' <<<"${evolution_block}"; then
+  echo "FAIL: evolution uses latest"
+  exit 1
+fi
+grep -q 'DATABASE_SAVE_DATA_NEW_MESSAGE: "true"' <<<"${evolution_block}" || { echo "FAIL: evolution does not save new messages"; exit 1; }
+grep -q 'DATABASE_SAVE_DATA_INSTANCE: "true"' <<<"${evolution_block}" || { echo "FAIL: evolution does not persist instances in the database"; exit 1; }
+grep -q 'target: /evolution/instances' <<<"${evolution_block}" || { echo "FAIL: evolution has no volume on /evolution/instances"; exit 1; }
+[[ "$(service_networks "${evolution_block}")" == "whatsapp " ]] || { echo "FAIL: evolution must be only on network whatsapp"; exit 1; }
+
+whatsapp_block="$(service_block whatsapp)"
+[[ -n "${whatsapp_block}" ]] || { echo "FAIL: missing whatsapp service"; exit 1; }
+if postgres_publishes_port "${whatsapp_block}"; then
+  echo "FAIL: whatsapp service has host port mapping"
+  exit 1
+fi
+grep -q '/whatsapp/api/health' <<<"${whatsapp_block}" || { echo "FAIL: whatsapp missing healthcheck /whatsapp/api/health"; exit 1; }
+[[ "$(service_networks "${whatsapp_block}")" == "intranet whatsapp " ]] || { echo "FAIL: whatsapp must be on intranet and whatsapp"; exit 1; }
+
+[[ "$(service_networks "${postgres_block}")" == "intranet whatsapp " ]] || { echo "FAIL: postgres must be on intranet and whatsapp"; exit 1; }
+
+if grep -q 'location /whatsapp/' "${CONF}"; then
+  echo "FAIL: nginx must not expose /whatsapp/"
   exit 1
 fi
 
